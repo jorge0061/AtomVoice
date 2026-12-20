@@ -1,0 +1,4 @@
+#pragma once
+// Copy locally to OtaPublicKey.h and insert the production ECDSA P-256 PUBLIC key.
+// Do not generate or embed the signing private key in a firmware build.
+#error "Insert the production public verification key before building"

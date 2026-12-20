@@ -1,0 +1,21 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Atom Voice — AI接続の初回設定</title>
+<style>
+:root{color-scheme:light;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif;color:#1c3931;background:#f5f6f3}*{box-sizing:border-box}body{margin:0}main{max-width:610px;margin:0 auto;padding:20px 16px 40px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:22px}h2{font-size:17px;margin:0 0 12px}p,li{font-size:14px;line-height:1.7}section{padding:17px;background:#fff;border:1px solid #dce4de;border-radius:14px;margin:12px 0}a{color:#246c55;font-weight:650}label{font-size:13px;font-weight:650;display:block;margin:14px 0 5px}input{width:100%;padding:11px;border:1px solid #dce4de;border-radius:8px;font:inherit;min-width:0}button{border:0;background:#246c55;color:white;border-radius:8px;padding:11px 13px;font:inherit;font-weight:600;white-space:nowrap}button:disabled{opacity:.5}.row{display:flex;gap:8px;align-items:center}.small{font-size:12px;color:#557268}code{overflow-wrap:anywhere;font-size:13px}ol{padding-left:21px}.warn{color:#80501d}
+</style></head><body><main><header><h1>AI接続の初回設定</h1><a href="./">Atom Voiceへ戻る</a></header>
+<p>PCへのテキスト送信・Atom本体の更新はAI設定なしでも利用できます。音声認識・校閲・紹介状生成を使う場合は、自分のOpenAIとCloudflareのアカウントを用意してください。</p>
+<section><h2>1. OpenAI APIを用意する</h2><p><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI PlatformのAPIキー</a>から専用プロジェクトのキーを発行し、API利用の支払い設定を行います。APIキーは次のCloudflare設定にのみ登録してください。</p></section>
+<section><h2>2. 専用サーバーを作る</h2><p><!-- DEPLOY_GUIDE --></p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflareダッシュボード</a>のWorkers &amp; Pagesから、作成したWorkerの設定を開き、Variables and Secretsで以下を登録します。</p>
+<label>OPENAI_API_KEY（Secret）</label><p class="small">手順1のAPIキー。ここでは入力しません。</p>
+<label for="code">ATOM_ACCESS_CODE（Secret）</label><div class="row"><input id="code" readonly placeholder="接続コードを生成"><button id="generate">生成</button><button id="copyCode" disabled>コピー</button></div><p class="small">生成したコードを自分のパスワード管理などに保存してください。OpenAI APIキーではありません。</p>
+<label for="origin">ATOM_ALLOWED_ORIGIN（Secretまたは通常変数）</label><div class="row"><input id="origin" readonly><button id="copyOrigin" disabled>コピー</button></div><p class="small">末尾の「/」やパスは不要です。本番コンソールのHTTPS URLと一致させてください。</p>
+<div id="notice" role="status" class="small"></div></section>
+<section><h2>3. Atom Voiceへ接続する</h2><ol><li>CloudflareのWorkerのURL（<code>https://…workers.dev</code>）をコピー。</li><li>Atom Voiceの設定 → AI接続を開く。</li><li>WorkerのURLと接続コードを入力して「接続」。</li><li>架空の文章で校閲を試す。</li></ol><p class="small">URLは端末に保存されます。接続コードは保存されず、セッションは最長12時間です。再接続の際は同じ接続コードを使用します。</p></section>
+<p class="warn">API利用料は利用者自身の負担になります。医療機関の許可、委託先の契約・データ取り扱いなどを確認するまでは、患者を特定できる情報を入力しないでください。</p>
+</main><script>
+const $=id=>document.getElementById(id);
+const httpsOrigin=location.protocol==='https:'?location.origin:'';
+$('origin').value=httpsOrigin||'本番HTTPS URL確定後に設定';$('copyOrigin').disabled=!httpsOrigin;
+$('generate').onclick=()=>{try{const bytes=crypto.getRandomValues(new Uint8Array(24));$('code').value=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');$('copyCode').disabled=false;$('notice').textContent='コードを生成しました。Cloudflareに登録して安全に保管してください。'}catch{$('notice').textContent='HTTPS対応ブラウザで開いてください。'}};
+async function copy(id){try{await navigator.clipboard.writeText($(id).value);$('notice').textContent='コピーしました。'}catch{$(id).focus();$(id).select();$('notice').textContent='選択したテキストをコピーしてください。'}}
+$('copyCode').onclick=()=>copy('code');$('copyOrigin').onclick=()=>copy('origin');
+</script></body></html>

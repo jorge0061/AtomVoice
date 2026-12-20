@@ -1,0 +1,17 @@
+{
+  "name": "atom-voice-personal-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/auth-test.mjs && node scripts/regression.mjs && node scripts/client-test.mjs",
+    "deploy": "wrangler deploy",
+    "deploy:console": "npm run build && wrangler deploy --config console/wrangler.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "4.148.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

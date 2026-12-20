@@ -1,0 +1,24 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.bin
+*.atomota
+dist/
+# Locally provisioned firmware credentials (the public verification key may be tracked
+# later once the release-signing policy is set; not part of this trial package).
+firmware/AtomText/PairingPin.h
+firmware/AtomText/OtaPublicKey.h
+*.elf
+*.map
+
+# Static console assets are reproducible build output.
+console/public/

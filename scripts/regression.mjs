@@ -1,0 +1,894 @@
+import assert from 'node:assert/strict';
+import relay from '../worker/index.js';
+import {view,speechCheckView} from '../worker/core.js';
+const site='https://atom.test',workerURL='https://atom-test.owner.workers.dev';
+const rate={limit:async()=>({success:true})};
+const baseEnv={ATOM_ALLOWED_ORIGIN:site,ATOM_ACCESS_CODE:'A'.repeat(32),LOGIN_RATE:rate,API_RATE:rate,TOKEN_RATE:rate};
+const worker={fetch:(r,env={})=>relay.fetch(r,{...baseEnv,...env})};
+const login=await worker.fetch(new Request(site+'/auth/session',{method:'POST',headers:{Origin:site,'Content-Type':'application/json','X-Atom':'1'},body:JSON.stringify({accessCode:baseEnv.ATOM_ACCESS_CODE})}),{OPENAI_API_KEY:'mock'});
+assert.equal(login.status,200);
+const token=await login.json(),identity={Authorization:'Bearer '+token.token,Origin:site};
+globalThis.sessionStorage={getItem:key=>key==='atom-personal-session-v1'?JSON.stringify({url:workerURL,...token}):null,setItem(){},removeItem(){}};
+const req=(p,b,origin=site)=>new Request(site+p,{method:'POST',headers:{...identity,Origin:origin,'Content-Type':'application/json','X-Atom':'1'},body:JSON.stringify(b)});
+const get=async(p,env={})=>p==='/'?new Response(view):p==='/speech-check'?new Response(speechCheckView,{headers:{'content-security-policy':"connect-src 'none'"}}):worker.fetch(new Request(site+p,{headers:identity}),env);
+let r=await get('/');const html=await r.text();assert.equal(r.status,200);new Function(html.split('<script>')[1].split('</script>')[0]);
+assert.deepEqual(await (await get('/status')).json(),{protocol:1,enabled:false,configured:false,needsLogin:false});
+assert.deepEqual(await (await get('/status',{OPENAI_API_KEY:'mock'})).json(),{protocol:1,enabled:true,configured:true,needsLogin:false});
+assert.equal((await worker.fetch(new Request(site+'/status'),{})).status,403);
+assert.equal((await worker.fetch(req('/proof',{text:'ABC'},'https://foreign.test'),{OPENAI_API_KEY:'mock'})).status,403);
+assert.equal((await worker.fetch(req('/proof',{text:'ABC'}),{})).status,503);
+let upstream;
+globalThis.fetch=async(url,options)=>{upstream={url,b:JSON.parse(options.body)};
+ if(url.endsWith('/responses'))return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'胸水貯留 35%'}]}],usage:{input_tokens:100,output_tokens:10}});
+ return Response.json({value:'fake-ephemeral'})};
+const env={OPENAI_API_KEY:'mock'};
+assert.equal((await worker.fetch(req('/proof',{text:'胸水中流 35%'}),env)).status,200);assert.equal(upstream.b.store,false);assert.equal(upstream.b.model,'gpt-5.4-mini');
+const upgraded=await (await worker.fetch(req('/proof',{text:'胸水中流 35%',model:'gpt-5.4'}),env)).json();assert.equal(upstream.b.model,'gpt-5.4');assert.equal(upstream.b.reasoning.effort,'none');assert.match(upstream.b.instructions,/再燃なし.*再狭窄なし/);assert.match(upstream.b.instructions,/自然な医学用語.*原文のまま固定/);assert.match(upstream.b.instructions,/体言止め/);assert.equal(upstream.b.input,'胸水中流 35%');assert.equal(upgraded.cost,.0004);assert.equal(upgraded.model,'gpt-5.4');
+await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
+assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');
+assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
+const client=html.split('<script>')[1].split('</script>')[0],packets=new Function(client.slice(client.indexOf('function packets'),client.indexOf('function bleDown'))+';return packets')();
+const [h,...chunks]=packets('CAG 施行\n胸痛なし');assert.equal(chunks.pop()[0],3);const bytes=Buffer.from(chunks.flatMap(x=>x.slice(1)));assert.equal(bytes.toString('utf16le'),'CAG 施行\n胸痛なし');assert.equal(bytes.length/2,h[1]);assert.throws(()=>packets('😀'));
+console.log('Auth, server API contract, client JS and BLE protocol checks passed.');
+
+const makeNativeScheduler=new Function(client.slice(client.indexOf('function proofChunk'),client.indexOf('let nativeResult'))+';return makeNativeScheduler')();
+let raw='',calls=[],published=[],jobs=new Map(),jid=0;
+const fail=[],states=[];
+const scheduler=makeNativeScheduler({read:()=>raw,run:(v,context)=>new Promise(resolve=>calls.push({v,context,resolve})),publish:(r,v,complete,final,fixedLength,warnings)=>published.push({r,v,complete,final,warnings}),state:v=>states.push(v),fail:e=>fail.push(e),schedule:(f,ms)=>{assert.equal(ms,700);jobs.set(++jid,f);return jid},cancel:id=>jobs.delete(id)});
+const tick=()=>{let f=[...jobs.values()];jobs.clear();for(let a of f)a()};
+const finish=async(value)=>{calls.at(-1).resolve(value);await new Promise(r=>setImmediate(r))};
+const latest=()=>published.at(-1);
+scheduler.change();tick();assert.equal(calls.length,0);
+scheduler.start();tick();assert.equal(calls.length,0);
+raw='心房細動を認む。';scheduler.change();tick();assert.equal(calls[0].v,raw);
+raw+='共通はない。';scheduler.change();tick();assert.equal(calls.length,1);
+await finish('心房細動を認める。');assert.equal(latest().v,'心房細動を認める。');assert.equal(latest().complete,false);
+assert.equal(calls.length,2);assert.equal(calls[1].v,'共通はない。');assert.equal(calls[1].context,'心房細動を認める。');
+await finish('胸痛はない。');assert.equal(latest().v,'心房細動を認める。胸痛はない。');assert(latest().complete);
+raw+='下腿';scheduler.change();tick();assert.equal(calls.at(-1).v,'下腿');
+raw+='浮腫なし。';scheduler.change();tick();await finish('古い結果');assert(!latest().v.includes('古い結果'));assert.equal(calls.at(-1).v,'下腿浮腫なし。');
+await finish('下腿浮腫なし。');assert(latest().complete);assert(latest().v.endsWith('下腿浮腫なし。'));
+raw+=' ';scheduler.change();tick();assert(latest().complete);assert.equal(calls.length,4);
+scheduler.edit(latest().v.replace('認める','認めた'));raw+='体重 60kg。';scheduler.change();tick();assert.equal(calls.at(-1).v,'体重 60kg。');await finish('体重 60kg。');assert(latest().v.includes('認めた'));
+raw='心拍';scheduler.change();tick();assert.equal(calls.at(-1).v,'心拍');scheduler.stop();await finish('心拍数');assert(!latest().complete);
+raw='';scheduler.reset();scheduler.start();tick();const n=calls.length;assert.equal(latest().v,'');
+scheduler.composition(true);raw='心電図。';scheduler.change();tick();assert.equal(calls.length,n);scheduler.composition(false);tick();assert.equal(calls.length,n+1);await finish('心電図。');assert(latest().complete);
+await worker.fetch(req('/proof',{text:'共通なし。',context:'心房細動あり。',model:'gpt-5.4'}),env);
+assert.deepEqual(JSON.parse(upstream.b.input),{reference:'心房細動あり。',target:'共通なし。'});
+assert.match(upstream.b.instructions,/referenceの文章・数値・事実をtargetに補わない/);
+console.log('Incremental append, prefix preservation, context, stale result, edits, composition, blank and stop checks passed.');
+
+const numericReview=new Function(client.slice(client.indexOf('function japaneseNumber'),client.indexOf('async function proof'))+';return numericReview')();
+for(const [a,b] of [
+ ['三日間、二泊','3日間、2泊'],
+ ['TIMI III、NYHA Ⅲ','TIMI 3、NYHA 3'],
+ ['TIMI Ⅲの血流','TIMI3の血流'],
+ ['2対1房室ブロック','2:1房室ブロック'],
+ ['二対一房室ブロック','2:1房室ブロック'],
+ ['左室駆出率３５％、血圧１２０／８０','左室駆出率35%、血圧120/80'],
+ ['4.50 Wood単位、1,000mL','4.5 Wood単位、1000mL'],
+ ['三尖弁逆流、一過性の胸痛','三尖弁逆流、一過性の胸痛'],
+ ['四点五mm','4.5mm']
+])assert.equal(numericReview(a,b),null,a+' => '+b);
+for(const [a,b] of [
+ ['99%狭窄','95%狭窄'],['血圧120/80','血圧120/85'],
+ ['TIMI III','TIMI II'],['三日間','四日間'],
+ ['-3mm','3mm'],['2:1','1:2'],['0.5mg','5mg'],['血圧120','血圧'],
+ ['胸痛なし','胸痛なし、心拍60']
+])assert(numericReview(a,b),a+' => '+b);
+raw='左室駆出率35%。';scheduler.change();tick();
+const warning=numericReview(raw,'左室駆出率53%。');
+await finish({text:'左室駆出率53%。',warning});
+assert.equal(latest().v,'左室駆出率53%。');assert.deepEqual(latest().warnings,[warning]);assert(latest().complete);
+raw+='胸痛なし。';scheduler.change();tick();assert.equal(calls.at(-1).context,'左室駆出率35%。');
+await finish({text:'胸痛なし。',warning:null});assert.deepEqual(latest().warnings,[warning]);
+scheduler.edit('左室駆出率35%。胸痛なし。');assert.deepEqual(latest().warnings,[warning]);
+scheduler.acknowledge();assert.equal(latest().warnings.length,0);assert.equal(latest().v,'左室駆出率35%。胸痛なし。');
+raw='左室駆出率45%。';scheduler.change();tick();await finish({text:'左室駆出率54%。',warning:numericReview(raw,'左室駆出率54%。')});
+assert.equal(latest().warnings.length,1);
+raw='';scheduler.reset();assert.equal(latest().warnings.length,0);
+console.log('Numeric notation equivalence, true value changes, candidate retention and review state checks passed.');
+
+const autoPackets=new Function(client.slice(client.indexOf('function packets'),client.indexOf('function freshId'))+';return automaticPackets')();
+const autoText='心不全、LVEF 35%。\n'+'心'.repeat(175);
+const autoFrame=autoPackets(autoText,123459);
+assert(autoFrame.frames.length>1);
+for(const [i,f] of autoFrame.frames.entries()){
+ const parts=f.split('|');assert.equal(parts[0],'AT2');assert.equal(parts[1],'123459');assert.equal(Number(parts[2]),i+1);assert.equal(Number(parts[3]),autoFrame.frames.length);assert.equal(parts[5],'END');assert(parts[4].length<=120);
+}
+assert.equal(Buffer.from(autoFrame.frames.map(f=>f.split('|')[4]).join(''),'base64').toString('utf8'),autoText);
+assert.equal(autoFrame.count,autoText.length);assert.throws(()=>autoPackets('😀',123459));
+const transferCode=client.slice(client.indexOf('async function sendTransfer('),client.indexOf("$('send').onclick=()=>"));
+const splitter=new Function(client.slice(client.indexOf('function splitTransfer('),client.indexOf('function packets('))+';return splitTransfer')();
+async function simulate(statuses,{clear=true,changed=false,text='心不全',cancelAfter=0,metricSamples=[]}={}){
+ let list=[],history=[],cleared=false,paused='',speedBusy=false;
+ const field={value:text}, el={hint:{textContent:''},cancelSend:{},measure:{textContent:''}};
+ let tick=0;
+ const fn=new Function('deps',`
+  let {field,el,history,list,speedBusy,changed,statuses,splitTransfer,automaticPackets,cancelAfter,metricSamples}=deps;
+  let rx={},ack={readValue:async()=>new DataView(Uint8Array.of(0).buffer)},shortRx={},shortAck={},otaBusy=false,writing=false,autoEligible=true,lineSupported=true,encodingReady=true,metricChar=metricSamples.length?{}:null,metricReadInFlight=null,encodingReadInFlight=null,stopAfterBlock=false;
+  const stopMetricWatch=()=>{},readMetric=async()=>metricSamples.shift()||null,showNewMetric=()=>false,watchManual=()=>{},displayMetric=m=>{deps.metric=m};
+  const $=s=>el[s],update=()=>{},message=()=>{},pauseAuto=s=>{deps.paused=s};
+  let nextId=123459,completed=0;const freshId=()=>nextId++;
+  const readString=async()=>{const status=statuses.shift();if(!status)throw Error('no response');if(status.startsWith('HID_DONE')){if(changed)field.value+='次';if(++completed===cancelAfter)el.cancelSend.onclick()}return status};
+  const writeString=async(c,v)=>list.push(v);
+  const clearDraft=()=>{deps.cleared=true;field.value=''};
+  const addHistory=(text,automatic)=>history.push({text,automatic});
+  let clock=0;const performance={now:()=>clock+=200},sleep=async()=>{};
+  ${transferCode};return sendTransfer;` )({field,el,history,list,speedBusy,changed,statuses,splitTransfer:splitter,automaticPackets:autoPackets,cancelAfter,metricSamples,set metric(v){el.metric=v}, get cleared(){return cleared},set cleared(v){cleared=v},get paused(){return paused},set paused(v){paused=v}});
+ const ok=await fn(text,true,{clear});
+ return {ok,cleared,paused,history,list,field,metric:el.metric,hint:el.hint.textContent};
+}
+let v=await simulate(['AUTO_READY|123459|3','HID_DONE|123459|3']);assert(v.ok&&v.cleared&&v.history.length===1&&v.list.length===1);
+v=await simulate(['NO_USB|123459|0']);assert(!v.ok&&!v.cleared&&!v.history.length&&v.field.value==='心不全');
+v=await simulate(['AUTO_READY|123459|3','HID_STOP|123459|1']);assert(!v.ok&&!v.cleared&&!v.history.length);
+v=await simulate(['HID_DONE|123459|3'],{clear:false});assert(v.ok&&!v.cleared&&v.history.length===1);
+v=await simulate(['HID_DONE|123459|3'],{changed:true});assert(v.ok&&!v.cleared&&v.paused&&v.field.value==='心不全次');
+console.log('AT2 multi-frame, completion-only history/clear, error preservation and history resend checks passed.');
+
+const newlinePayload=packets('心不全\r\n胸痛なし\r末尾\n\nLVEF35%\t確認');
+assert.equal(Buffer.from(newlinePayload.slice(1,-1).flatMap(x=>x.slice(1))).toString('utf16le'),'心不全\n胸痛なし\n末尾\n\nLVEF35% 確認');
+const newlineAuto=autoPackets('心不全\r\n胸痛なし\n\nLVEF35%',123459);
+assert.equal(Buffer.from(newlineAuto.frames.map(f=>f.split('|')[4]).join(''),'base64').toString('utf8'),'心不全\n胸痛なし\n\nLVEF35%');
+assert.throws(()=>packets('\n\n'));
+console.log('CRLF/CR/LF preservation, consecutive linebreaks, tabs to spaces and whitespace-only rejection passed.');
+
+const metrics=new Function('el', "const $=()=>el;"+client.slice(client.indexOf('function parseMetric('),client.indexOf('function watchManual('))+";return {parseMetric,displayMetric,showNewMetric}")({});
+const initial=metrics.parseMetric('METRIC|0|0|0|0|0|IDLE');
+const reading=metrics.parseMetric('METRIC|12|2|48|48|2400|DONE');
+assert.deepEqual(reading,{seq:12,speed:2,attempted:48,total:48,ms:2400,result:'DONE'});
+assert.equal(metrics.parseMetric('METRIC|12|4|48|48|2400|DONE'),null);
+assert.equal(metrics.parseMetric('METRIC|12|2|49|48|2400|DONE'),null);
+assert.equal(metrics.parseMetric('METRIC|12|2|47|48|2400|DONE'),null);
+assert.equal(metrics.showNewMetric(reading,reading,48),false);
+assert.equal(metrics.showNewMetric(reading,initial,47),false);
+assert.equal(metrics.showNewMetric(reading,initial,48),true);
+assert.equal(metrics.parseMetric('METRIC|13|3|0|48|0|NO_USB').result,'NO_USB');
+console.log('Device metrics parsing, actual mode, and stale/mismatched report rejection passed.');
+
+// Defaults are migrated once; subsequent explicit choices are retained.
+const settingsSource=client.slice(client.indexOf('let settings='),client.indexOf('let enabled='));
+const restoreSource=client.slice(client.indexOf("try{const saved=JSON.parse(localStorage.getItem('atom-settings')"),client.indexOf('function message('));
+const restore=new Function('localStorage',settingsSource+restoreSource+';return settings');
+const storage=initial=>({value:JSON.stringify(initial),getItem(key){return key==='atom-personal-server-v1'?workerURL:key==='atom-settings'?this.value:null},setItem(key,value){if(key==='atom-settings')this.value=value}});
+let prefs=storage({speed:0,terms:'PCI',nativeVersion:1});
+assert.equal(restore(prefs).speed,3);assert.equal(restore(prefs).terms,'PCI');
+assert.equal(restore(storage({speed:1,speedDefaultVersion:1})).speed,1);
+assert.equal(restore(storage({})).speed,3);
+const sendClick=client.slice(client.indexOf("$('send').onclick=()=>"),client.indexOf("document.addEventListener('visibilitychange'"));
+for(const autoMode of [false,true]){
+ let calls=[];const btn={disabled:false};
+ new Function('$','sendTransfer','currentOutput','autoMode',sendClick)(()=>btn,(...args)=>calls.push(args),()=>'心不全',autoMode);
+ btn.onclick();assert.deepEqual(calls,[['心不全',true,{clear:autoMode}]]);
+ btn.disabled=true;btn.onclick();assert.equal(calls.length,1);
+}
+assert.ok(client.includes('sendTransfer(item.text,true,{clear:false})'));
+console.log('Fastest default, one-time migration, immediate manual send and history resend checks passed.');
+
+// Text send has only explicit manual proofreading, including after an edit.
+assert.ok(html.indexOf('id="speed"')>html.indexOf('<dialog id="settings"'));
+assert.ok(!html.includes('id="auto"'));
+assert.ok(!html.includes('自動AI校閲あり'));assert.ok(!html.includes('id="fieldTitle"'));assert.ok(!html.includes('iPhone音声入力'));assert.ok(!html.includes('id="source"'));assert.match(html,/id="workflowLive"[^>]*>音声入力<\/button>/);assert.match(html,/id="workflowSummary"[^>]*>テキスト送信<\/button>/);
+const proofModes=new Function('makeNativeScheduler', 'run', 'schedule', 'cancel', `
+ const settings={source:'native',care:false},field={value:'胸水中流'},corrected={value:''};
+ let enabled=true,writing=false,composing=false;
+ const $=id=>corrected,update=()=>{},saveSettings=()=>{},isNative=()=>settings.source==='native',mode=c=>settings.care=c;
+ ${client.slice(client.indexOf('let nativeWarnings='),client.indexOf('function renderNumberReview('))}
+ ${client.slice(client.indexOf('let nativeResult='),client.indexOf('const scheduler=makeNativeScheduler('))}
+ const scheduler=makeNativeScheduler({read:()=>field.value,run,publish:(raw,text,complete,final,fixedLength,warnings)=>{nativeResult=complete?{raw}:null;corrected.value=text;nativeWarnings=warnings},state:()=>{},fail:()=>{},schedule,cancel});
+ return {settings,field,scheduler,runManualNative,cancelManualProof,currentOutput,syncProofMode,activeWarnings};
+`);
+let modeJobs=new Map(),modeId=0,modeCalls=[];
+const modes=proofModes(makeNativeScheduler,raw=>{modeCalls.push(raw);return Promise.resolve({text:'胸水貯留'})},f=>{modeJobs.set(++modeId,f);return modeId},id=>modeJobs.delete(id));
+modes.syncProofMode();assert.equal(modes.scheduler.active,false);assert.equal(modes.currentOutput(),'胸水中流');assert.equal(modeCalls.length,0);
+modes.runManualNative();assert.equal(modes.settings.care,false);assert.equal(modes.scheduler.active,false);assert.equal(modes.currentOutput(),'');
+await new Promise(r=>setImmediate(r));assert.equal(modes.currentOutput(),'胸水貯留');assert.equal(modeCalls.length,1);
+modes.field.value='下腿浮腫';modes.cancelManualProof();modes.scheduler.change();assert.equal(modes.currentOutput(),'下腿浮腫');assert.equal(modeJobs.size,0);
+modes.runManualNative();await new Promise(r=>setImmediate(r));assert.equal(modeCalls.length,2);assert.equal(modes.scheduler.active,false);
+modes.field.value='胸痛なし';modes.cancelManualProof();modes.scheduler.change();modes.syncProofMode();assert.equal(modes.currentOutput(),'胸痛なし');assert.equal(modeCalls.length,2);assert.equal(modeJobs.size,0);
+console.log('Text send uses explicit manual proofreading only; edits restore raw output without scheduling API calls.');
+
+// Long-form transfer preserves all text, including leading/trailing spaces and newlines.
+const longText='心不全。\r\n'+('経過観察。\n'.repeat(115))+'\t退院。\n';
+const divided=splitter(longText);
+assert.equal(divided.blocks[0].length,300);assert.equal(divided.blocks.join(''),longText.replace(/\r\n?/g,'\n').replace(/\t/g,' '));
+assert.ok(divided.blocks.length>2&&divided.blocks.every(x=>x.length<=300&&x.trim()));
+assert.equal(splitter('A'+' '.repeat(500)+'B').blocks.join(''),'A'+' '.repeat(500)+'B');
+assert.throws(()=>splitter('A'+' '.repeat(600)+'B'));
+assert.throws(()=>splitter('心'.repeat(400)+'😀'));
+const longStatuses=divided.blocks.map((b,i)=>'HID_DONE|'+(123459+i)+'|'+b.length);
+let combined=await simulate([...longStatuses],{text:longText});
+assert.ok(combined.ok&&combined.cleared&&combined.history.length===1);
+const rebuilt=divided.blocks.map((b,i)=>Buffer.from(combined.list.filter(f=>f.split('|')[1]===String(123459+i)).map(f=>f.split('|')[4]).join(''),'base64').toString('utf8')).join('');
+assert.equal(rebuilt,divided.normalized);
+let interrupted=await simulate([longStatuses[0],'HID_STOP|123460|2'],{text:longText});
+assert.ok(!interrupted.ok&&!interrupted.cleared&&!interrupted.history.length);assert.equal(interrupted.field.value,longText);assert.match(interrupted.paused,/処理完了/);assert.equal(new Set(interrupted.list.map(f=>f.split('|')[1])).size,2);
+let cancelled=await simulate([...longStatuses],{text:longText,cancelAfter:1});
+assert.ok(!cancelled.ok&&!cancelled.cleared&&!cancelled.history.length);assert.equal(new Set(cancelled.list.map(f=>f.split('|')[1])).size,1);
+assert.match(cancelled.paused,/送信を中止/);
+let invalid=await simulate([],{text:'心'.repeat(400)+'😀'});assert.ok(!invalid.ok&&!invalid.list.length&&!invalid.cleared);
+const metricSamples=divided.blocks.flatMap((b,i)=>[{seq:i*2,speed:3,attempted:0,total:0,ms:0,result:'IDLE'},{seq:i*2+1,speed:3,attempted:b.length,total:b.length,ms:b.length*20,result:'DONE'}]);
+combined=await simulate([...longStatuses],{text:longText,metricSamples});assert.ok(combined.ok);assert.equal(combined.metric.attempted,divided.normalized.length);assert.equal(combined.metric.ms,divided.normalized.length*20);assert.equal(combined.metric.speed,3);
+console.log('Long documents: exact chunks, unique IDs, sequential acknowledgement, full completion, cancellation, partial failure and aggregate timing passed.');
+
+// Long proofreading requests remain within the server's individual 600-character limit.
+const longProofCalls=[];
+const testProofDoc=new Function('proof','numericReview',client.slice(client.indexOf('function proofChunk('),client.indexOf('function makeNativeScheduler('))+client.slice(client.indexOf('async function proofDocument('),client.indexOf("$('proof').onclick=async()=>"))+';return proofDocument')(async (raw,context)=>{longProofCalls.push({raw,context});return {text:raw.trim(),warning:null}},()=>null);
+const proofInput='検査結果。\n'.repeat(150);
+const proofOutput=await testProofDoc(proofInput);
+assert.equal(proofOutput.text,proofInput);assert.ok(longProofCalls.length>1);assert.ok(longProofCalls.every(c=>c.raw.length<=600));
+await assert.rejects(testProofDoc('心'.repeat(601)),/句読点/);
+console.log('Long document proof requests preserve boundaries within the per-call limit.');
+
+// Mobile viewport shell and single send-action group.
+const sendPanel=html.slice(html.indexOf('<footer class="send-panel">'),html.indexOf('</footer>'));
+assert.ok(sendPanel.includes('id="autoSend"')&&sendPanel.includes('id="send"')&&sendPanel.includes('id="openHistory"'));
+const editorMarkup=html.slice(html.indexOf('<section class="card" id="editor">'),html.indexOf('<footer class="send-panel">'));
+assert.ok(editorMarkup.indexOf('class="tools"')<editorMarkup.indexOf('id="field"'));
+assert(!editorMarkup.includes('id="proof"'));
+assert.ok(sendPanel.indexOf('id="proof"')<sendPanel.indexOf('id="referral"')&&sendPanel.indexOf('id="referral"')<sendPanel.indexOf('id="send"'));
+assert.match(html,/\.document-actions\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);gap:8px;flex-shrink:0;padding:0;border:0\}/);
+assert.match(html,/\.send-actions\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px\}/);
+assert.match(sendPanel,/>PC送信<\/button>/);
+assert.ok(html.indexOf('<dialog id="history"')>html.indexOf('</main>'));
+assert.equal((html.match(/id="autoSend"/g)||[]).length,1);
+assert.equal((html.match(/id="historyList"/g)||[]).length,1);
+assert.ok(client.includes("window.visualViewport?.addEventListener('resize',fitViewport)"));
+assert.ok(client.includes("$('history').close();sendTransfer(item.text,true,{clear:false})"));
+console.log('Mobile layout structure, viewport adaptation and history resend location passed.');
+
+// Simulate the iPhone visual viewport collapsing to the very small area in
+// the screenshot; only the focused editor is retained in keyboard mode.
+const viewportSource=client.slice(client.indexOf('let viewportRestHeight='),client.indexOf('fitViewport();\nwindow.addEventListener'));
+const classes=new Set(),styles=new Map(),rawField={},correctedField={},focusTitle={};
+const viewportApp={classList:{toggle(k,v){v?classes.add(k):classes.delete(k)}},style:{setProperty(k,v){styles.set(k,v)}}};
+const viewportDoc={activeElement:null,querySelector:()=>viewportApp};
+const viewportWindow={visualViewport:{height:745,width:402,offsetTop:0}};
+const viewportFit=new Function('document','window','$','field',viewportSource+';return fitViewport')(viewportDoc,viewportWindow,id=>id==='corrected'?correctedField:focusTitle,rawField);
+viewportFit();assert.ok(!classes.has('keyboard-edit'));
+viewportDoc.activeElement=rawField;viewportFit();assert.ok(classes.has('editing-raw'));
+viewportWindow.visualViewport.height=212;viewportFit();assert.ok(classes.has('keyboard-edit')&&classes.has('keyboard-tight'));assert.equal(styles.get('--viewport-height'),'212px');
+viewportDoc.activeElement=correctedField;viewportFit();assert.ok(classes.has('editing-corrected')&&!classes.has('editing-raw'));
+viewportWindow.visualViewport.height=745;viewportFit();assert.ok(!classes.has('keyboard-edit')); // keyboard dismissed without blur
+viewportDoc.activeElement=null;viewportFit();assert.ok(!classes.has('keyboard-edit'));
+assert.ok(html.includes('.keyboard-edit .send-panel{order:-1'));
+assert.ok(html.includes('id="editDone"')&&html.includes('id="keyboardWarning"'));
+console.log('iPhone keyboard focus layout: initial focus, 212px viewport, raw/corrected switch and keyboard dismissal passed.');
+
+// Encoding capability negotiation, confirmed changes, and failed confirmation.
+const encodingCode=client.slice(client.indexOf('async function detectCaps()'),client.indexOf('async function applySpeed('));
+function encodingMock(responses,initial='D',hasModeChar=false){
+ const deps={responses:[...responses],writes:[],messages:[],setting:initial,element:{value:initial},hasModeChar};
+ const api=new Function('deps',`
+ let settings={encoding:deps.setting},lineSupported=false,hexSupported=false,buttonEncodingSupported=false,macEncodingSupported=false,encodingReady=false,speedBusy=false,otaBusy=false,writing=false,shortRx={},shortAck={},metricReadInFlight=null,encodingChar=deps.hasModeChar?{}:null,encodingReadInFlight=null,encodingWatchToken=0,encodingWatchTimer=null;
+ const ack={readValue:async()=>new DataView(Uint8Array.of(0).buffer)};
+ const $=()=>deps.element,update=()=>{},saveSettings=()=>{},message=s=>deps.messages.push(s),pauseAuto=message;
+ const readString=async()=>deps.responses.shift(),writeString=async(c,v)=>deps.writes.push(v);
+ ${encodingCode}
+ return {detectCaps,applyEncoding,syncDeviceEncoding,state:()=>({lineSupported,hexSupported,macEncodingSupported,encodingReady,encoding:settings.encoding})};`)(deps);
+ return {api,deps};
+}
+let hexTest=encodingMock(['IDLE','CAPS|LF|4|HEX','CAPS|LF|4|HEX','ENC|H','CAPS|LF|4|HEX','ENC|D']);
+await hexTest.api.detectCaps();assert.deepEqual(hexTest.api.state(),{lineSupported:true,hexSupported:true,macEncodingSupported:false,encodingReady:false,encoding:'D'});
+assert(await hexTest.api.applyEncoding('H'));assert.equal(hexTest.api.state().encoding,'H');assert(hexTest.api.state().encodingReady);
+assert(await hexTest.api.applyEncoding('D'));assert.equal(hexTest.api.state().encoding,'D');
+assert.deepEqual(hexTest.deps.writes,['CFG|CAPS','CFG|CAPS','CFG|ENC|H','CFG|CAPS','CFG|ENC|D']);
+hexTest=encodingMock(['IDLE','CAPS|LF|4|HEX','CAPS|LF|4|HEX','ENC|D']);
+await hexTest.api.detectCaps();assert.equal(await hexTest.api.applyEncoding('H'),false);assert(!hexTest.api.state().encodingReady);
+hexTest=encodingMock(['IDLE','CAPS|LF|4'],'H');
+await hexTest.api.detectCaps();assert.deepEqual(hexTest.api.state(),{lineSupported:true,hexSupported:false,macEncodingSupported:false,encodingReady:true,encoding:'D'});assert.equal(await hexTest.api.applyEncoding('H'),false);
+assert.ok(html.includes('日本語入力方式')&&html.includes('Mac Unicode'));assert.equal(restore(storage({})).encoding,'D');assert.equal(restore(storage({encoding:'H'})).encoding,'H');assert.equal(restore(storage({encoding:'M'})).encoding,'M');
+// A fresh connection reads the physical mode, never overwriting it with the saved setting.
+let buttonTest=encodingMock(['IDLE','CAPS|LF|4|HEX|BTN','ENC|H','ENC|D','CAPS|LF|4|HEX|BTN','ENC|H','ENC|H'],'D',true);
+await buttonTest.api.detectCaps();assert(!buttonTest.api.state().encodingReady);
+assert(await buttonTest.api.syncDeviceEncoding());assert.equal(buttonTest.api.state().encoding,'H');
+assert.deepEqual(buttonTest.deps.writes,['CFG|CAPS']);
+assert(await buttonTest.api.syncDeviceEncoding());assert.equal(buttonTest.api.state().encoding,'D');
+assert(await buttonTest.api.applyEncoding('H'));assert.equal(buttonTest.api.state().encoding,'H');
+assert.deepEqual(buttonTest.deps.writes,['CFG|CAPS','CFG|CAPS','CFG|ENC|H']);
+buttonTest=encodingMock(['IDLE','CAPS|LF|4|HEX|BTN'],'D',false);
+await buttonTest.api.detectCaps();assert(!await buttonTest.api.syncDeviceEncoding());assert(!buttonTest.api.state().encodingReady);assert(!await buttonTest.api.applyEncoding('H'));
+buttonTest=encodingMock(['IDLE','CAPS|LF|4|HEX|BTN','ENC|D','INVALID'],'D',true);
+await buttonTest.api.detectCaps();assert(await buttonTest.api.syncDeviceEncoding());assert(!await buttonTest.api.syncDeviceEncoding());assert(!buttonTest.api.state().encodingReady);
+// Three-mode firmware exposes Mac mode and preserves it across reconnects.
+let macTest=encodingMock(['IDLE','CAPS|LF|4|ENC3|BTN','ENC|M','CAPS|LF|4|ENC3|BTN','ENC|D','ENC|D'],'D',true);
+await macTest.api.detectCaps();assert(macTest.api.state().macEncodingSupported);
+assert(await macTest.api.syncDeviceEncoding());assert.equal(macTest.api.state().encoding,'M');
+assert(await macTest.api.applyEncoding('D'));assert.equal(macTest.api.state().encoding,'D');
+assert.deepEqual(macTest.deps.writes,['CFG|CAPS','CFG|CAPS','CFG|ENC|D']);
+assert.equal(await buttonTest.api.applyEncoding('M'),false); // older firmware must reject Mac mode
+console.log('Windows decimal/hex and Mac Unicode capability, confirmed switching, failed acknowledgement blocks send, legacy fallback passed.');
+
+// Speech diagnostic is static and never calls the ATOM or OpenAI API.
+const diagnostic=await get('/speech-check');
+assert.equal(diagnostic.status,200);
+assert.match(diagnostic.headers.get('content-security-policy'),/connect-src 'none'/);
+assert.equal((await worker.fetch(new Request(site+'/speech-check'),{})).status,403);
+const diagnosticHtml=await diagnostic.text();
+assert.ok(html.includes('href="speech-check.html"'));
+const diagnosticClient=diagnosticHtml.split('<script>')[1].split('</script>')[0];
+new Function(diagnosticClient);
+const diagnosticMock=()=>{
+ const nodes=new Map(),timers=new Map();let seq=0,clock=0;
+ const document={getElementById(id){if(!nodes.has(id))nodes.set(id,{textContent:'',value:'',disabled:false,className:'',classList:{toggle(){}},focus(){},select(){}});return nodes.get(id)}};
+ class Speech {start(){this.onstart()}stop(){this.onend()}abort(){}}
+ const window={webkitSpeechRecognition:Speech,isSecureContext:true,addEventListener(){}};
+ const navigator={userAgent:'mock',bluetooth:{}};
+ const api=new Function('document','window','navigator','performance','setTimeout','clearTimeout','setInterval','clearInterval',diagnosticClient+';return {startSpeech,stopSpeech,state:()=>({...speech}),engine:()=>recognition};')(
+  document,window,navigator,{now:()=>clock+=100},fn=>{timers.set(++seq,fn);return seq},id=>timers.delete(id),()=>++seq,id=>timers.delete(id)
+ );
+ return {api,nodes};
+};
+const mock=diagnosticMock();mock.api.startSpeech();
+const engine=mock.api.engine();assert(engine.continuous&&engine.interimResults);
+const result=(transcript,isFinal)=>({0:{transcript},isFinal});
+engine.onresult({resultIndex:0,results:[result('今日は',false)]});
+engine.onresult({resultIndex:0,results:[result('今日は晴れです',true)]});
+engine.onresult({resultIndex:0,results:[result('今日は晴れです',true),result('明日は',false)]});
+engine.onresult({resultIndex:1,results:[result('今日は晴れです',true),result('明日は雨です',true)]});
+engine.onresult({resultIndex:0,results:[result('今日は晴れです',true),result('明日は雨です',true)]});
+assert.equal(mock.api.state().finalTotal,2);
+assert.equal(mock.api.state().finalBeforeStop,2);
+assert.equal(mock.api.state().interim,2);
+assert.equal(mock.nodes.get('finalText').textContent,'今日は晴れです\n明日は雨です');
+assert.match(mock.nodes.get('continuousState').textContent,/成功/);
+assert(!mock.nodes.get('report').value.includes('今日は晴れです'));
+mock.api.stopSpeech();assert(!mock.api.state().automaticEnd);
+const denied=diagnosticMock();denied.api.startSpeech();denied.api.engine().onerror({error:'service-not-allowed'});
+assert.equal(denied.api.state().error,'service-not-allowed');assert(denied.api.state().ended);
+console.log('Speech diagnostic: independent static page, API detection, cumulative result-index deduplication, continuous recognition, permission errors, content-free report passed.');
+
+// Realtime queue: ordered commit chain, interim-only previews and HID serialization.
+const queueSrc=client.slice(client.indexOf('function splitLiveSentences('),client.indexOf('let liveMode='));
+const makeLive=new Function(queueSrc+';return makeRealtimeQueue')();
+const flushTick=()=>new Promise(r=>setImmediate(r));
+function liveMock(armed=true){
+ const rows=[],calls=[],warnings=[],gates=[];
+ let connected=true;
+ const q=makeLive({rows,armed,canSend:()=>connected,send:text=>{calls.push(text);return new Promise(resolve=>gates.push(resolve))},change(){},halt:s=>warnings.push(s)});
+ const ack=(id,previous_item_id)=>q.event({type:'input_audio_buffer.committed',item_id:id,previous_item_id});
+ const delta=(id,delta,event_id)=>q.event({type:'conversation.item.input_audio_transcription.delta',item_id:id,delta,event_id});
+ const final=(id,transcript)=>q.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript});
+ return {q,rows,calls,warnings,gates,ack,delta,final,disconnect:()=>{connected=false}}
+}
+let live=liveMock();
+live.ack('one',null);live.ack('two','one');
+live.delta('one','心不','event1');live.delta('one','心不','event1');assert.equal(live.q.draft(),'心不');assert.equal(live.calls.length,0);
+assert(live.final('two','胸痛なし。'));assert.equal(live.calls.length,0); // later final arrived first
+assert(live.final('one','心不全。'));assert.deepEqual(live.calls,['心不全。']);
+assert.equal(live.q.draft(),'');assert.equal(live.rows.length,2);assert.equal(live.rows[0].state,'sending');assert.equal(live.rows[1].state,'queued');
+assert.equal(live.final('one','心不全。'),false);
+live.ack('three','two');live.delta('three','次の発話','event3');assert.equal(live.q.draft(),'次の発話');
+live.gates.shift()(true);await flushTick();assert.deepEqual(live.calls,['心不全。','胸痛なし。']);
+live.final('three','心不全。'); // intentionally repeat identical spoken content
+live.gates.shift()(true);await flushTick();assert.deepEqual(live.calls,['心不全。','胸痛なし。','心不全。']);
+live.gates.shift()(true);await flushTick();assert(live.rows.every(r=>r.state==='sent'));
+live=liveMock();live.ack('b','a');live.final('b','二文目。');live.final('a','一文目。');assert.equal(live.calls.length,0);
+live.ack('a',null);assert.deepEqual(live.calls,['一文目。']);live.gates.shift()(true);await flushTick();assert.deepEqual(live.calls,['一文目。','二文目。']);live.gates.shift()(true);await flushTick();
+live=liveMock();live.ack('x',null);live.final('x','一文目。次の文。');assert.equal(live.rows.length,2);assert.equal(live.calls.length,1);
+live.gates.shift()(false);await flushTick();assert.equal(live.rows[0].state,'unknown');assert.equal(live.rows[1].state,'unsent');assert.equal(live.calls.length,1);assert(!live.q.auto);
+live.ack('y','x');live.final('y','後続。');assert.equal(live.rows.at(-1).state,'unsent');assert.equal(live.calls.length,1);
+live=liveMock(false);live.ack('x',null);live.final('x','架空の確認文。');assert.equal(live.rows[0].state,'unsent');assert.equal(live.calls.length,0);
+live=liveMock();live.ack('a','missing');live.final('a','順序が不明。');live.q.finish();assert.equal(live.rows[0].state,'unverified');assert(!live.q.auto);assert.equal(live.calls.length,0);
+live=liveMock();live.ack('a',null);live.final('a','一文目。');live.ack('b','a');live.final('b','二文目。');live.q.disarm();live.gates.shift()(true);await flushTick();assert.equal(live.rows[0].state,'sent');assert.equal(live.rows[1].state,'unsent');assert.equal(live.calls.length,1);
+live=liveMock();live.disconnect();live.ack('a',null);live.final('a','未接続。');assert.equal(live.rows[0].state,'unsent');assert.equal(live.calls.length,0);
+assert.ok(html.includes('id="workflowLive"')&&html.includes('id="workflowSummary"')&&html.includes('id="liveDraft"')&&html.includes('id="liveList"')&&html.includes('id="liveCommit"'));
+assert.ok(client.includes('liveMode?awaiting<4:awaiting===0'));
+console.log('Realtime: out-of-order finals and commits, duplicate events, repeated speech, independent drafts, serialized HID, failure/stop/disconnect, no automatic retry and sentence segmentation passed.');
+
+// Whole-page smoke test: verify startup, both workflow screens, and a simulated
+// finalized result without using real mic/BLE or network.
+function fakeNode(){
+ const attrs=new Map(),classes=new Set();
+ const el={value:'',textContent:'',hidden:false,disabled:false,readOnly:false,children:[],dataset:{},scrollHeight:0,scrollTop:0,clientHeight:100,clientWidth:300,
+ style:{setProperty(){}},classList:{toggle(k,v){if(v)classes.add(k);else classes.delete(k)},add(k){classes.add(k)},remove(k){classes.delete(k)},contains:k=>classes.has(k)},
+ setAttribute(k,v){attrs.set(k,v)},getAttribute:k=>attrs.get(k),addEventListener(){},querySelectorAll(){return []},appendChild(n){this.children.push(n);n.parent=this;return n},append(...nodes){for(const n of nodes)this.appendChild(n)},remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this)},replaceChildren(...nodes){this.children=nodes},blur(){},focus(){},select(){},showModal(){this.open=true},close(){this.open=false},get childElementCount(){return this.children.length},
+ getContext(){return {setTransform(){},clearRect(){},beginPath(){},roundRect(){},fill(){}}}};
+ return el
+}
+const smokeNodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
+const smokeMain=fakeNode(),smokeCanvas=fakeNode(),smokeModes=fakeNode(),docEvents=new Map();
+const smokeDoc={hidden:false,activeElement:null,getElementById(id){assert(smokeNodes.has(id),'missing DOM id '+id);return smokeNodes.get(id)},querySelector(s){return s==='main'?smokeMain:s==='canvas'?smokeCanvas:smokeModes},createElement:fakeNode,addEventListener(k,f){docEvents.set(k,f)}};
+const smokeWindow={visualViewport:{height:740,width:402,offsetTop:0,addEventListener(){}},addEventListener(){}};
+const smokeApp=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+`;return {getMode:()=>liveMode,getRows:()=>liveRows,newLiveSession,onEvent,setWorkflow,update,smokeReady:()=>{enabled=true;encodingReady=true;rx=shortRx=shortAck={};update()}};`)(smokeDoc,smokeWindow,{bluetooth:{},mediaDevices:{getUserMedia(){}}},{host:'atom.test',pathname:'/'},storage({care:false,nativeVersion:1,speedDefaultVersion:1}),async()=>Response.json({protocol:1,enabled:true}),()=>0,1);
+await flushTick();
+assert.equal(smokeApp.getMode(),false);assert(smokeNodes.get('livePanel').hidden);
+smokeApp.setWorkflow(true);assert.equal(smokeNodes.get('liveAuto').getAttribute('aria-pressed'),'true');assert(smokeApp.getMode());assert(!smokeNodes.get('livePanel').hidden);assert(smokeNodes.get('editor').hidden);assert(!smokeNodes.get('cloudRec').hidden);
+smokeApp.newLiveSession();smokeApp.onEvent({data:JSON.stringify({type:'input_audio_buffer.committed',item_id:'one',previous_item_id:null})});
+smokeApp.onEvent({data:JSON.stringify({type:'conversation.item.input_audio_transcription.delta',item_id:'one',delta:'途中',event_id:'d1'})});
+assert(!smokeNodes.get('liveDraft').hidden);assert(!smokeNodes.get('liveDraft').textContent.includes('途中'));
+smokeApp.onEvent({data:JSON.stringify({type:'conversation.item.input_audio_transcription.completed',item_id:'one',transcript:'架空の文章。'})});
+assert.equal(smokeApp.getRows()[0].state,'unsent');assert.equal(smokeNodes.get('liveList').children[0].children[0].textContent,'架空の文章。');assert(smokeNodes.get('liveDraft').hidden);assert(!smokeNodes.get('liveDraft').textContent.includes('架空の文章。'));
+smokeNodes.get('liveMove').onclick();assert.equal(smokeApp.getMode(),false);assert.equal(smokeNodes.get('field').value,'架空の文章。');assert.equal(smokeApp.getRows()[0].state,'moved');
+console.log('Whole-page startup, workflow switch, interim -> unique finalized bubble, and unsent handoff to summary passed.');
+
+// Bounded recording route: auth and size/format guards; no client secrets.
+function audioReq({origin=site,auth=true,type='audio/mp4',size=512}={}){
+ const form=new FormData();form.append('file',new Blob([new Uint8Array(size)],{type}),'dictation.m4a');form.append('terms','CAG、PCI');
+ return new Request(site+'/transcribe',{method:'POST',headers:{...(auth?identity:{}),Origin:origin,'X-Atom':'1'},body:form})
+}
+let audioCalls=0;
+globalThis.fetch=async(url,opts)=>{
+ audioCalls++;assert.equal(url,'https://api.openai.com/v1/audio/transcriptions');assert.equal(opts.body.get('model'),'gpt-transcribe');assert.match(opts.body.get('prompt'),/体言止め/);assert.equal(opts.body.get('file').name,'dictation.m4a');assert.equal(opts.body.get('file').type,'audio/mp4');assert.deepEqual(opts.body.getAll('languages[]'),['ja']);assert.deepEqual(opts.body.getAll('keywords[]'),['CAG','PCI']);assert(!opts.headers['Content-Type']);return Response.json({text:'  模擬文章です。 ',usage:{type:'duration',seconds:3.2}})
+};
+assert.equal((await worker.fetch(audioReq({auth:false}),env)).status,401);
+assert.equal((await worker.fetch(audioReq({origin:'https://evil.test'}),env)).status,403);
+assert.equal((await worker.fetch(audioReq({type:'text/plain'}),env)).status,400);
+assert.equal((await worker.fetch(audioReq({size:8}),env)).status,400);
+assert.equal((await worker.fetch(audioReq(),{})).status,503);assert.equal(audioCalls,0);
+assert.deepEqual(await (await worker.fetch(audioReq(),env)).json(),{text:'模擬文章です。',seconds:3.2,model:'gpt-transcribe'});assert.equal(audioCalls,1);
+console.log('Hold-to-talk file endpoint: authenticated, configured origin, format/size checks and current transcription model passed.');
+
+// Run hold-to-talk on the full existing UI with mocked microphone,
+// MediaRecorder, clock, API and BLE. No real audio or patient data.
+function heldMock(saved={care:false,nativeVersion:1,speedDefaultVersion:1},realtime=false){
+ const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
+ const main=fakeNode(),canvas=fakeNode(),modes=fakeNode(),events=new Map(),winEvents=new Map(),intervals=new Map();
+ let clock=0,rms=.04,seq=0,uploads=[],tracks=[],apiGates=[],sendCalls=[],micGate=null,proofResponse=null,proofCalls=[],proofGates=[],referralCalls=[],referralGates=[],sendGates=[],holdSend=false,tokenGate=null,tokenCalls=0,rtcCalls=0,peers=[],clones=[];
+ const doc={hidden:false,activeElement:null,getElementById(id){assert(nodes.has(id),id);return nodes.get(id)},querySelector(s){return s==='main'?main:s==='canvas'?canvas:modes},createElement:fakeNode,addEventListener(k,f){events.set(k,f)}};
+ class Recorder{
+  static isTypeSupported(t){return t==='audio/mp4'}
+  constructor(stream,opts){this.mimeType=opts.mimeType;this.state='inactive'}
+  start(){this.state='recording'}
+  stop(){this.state='inactive';this.ondataavailable?.({data:new Blob([new Uint8Array(512)],{type:this.mimeType})});this.onstop()}
+ }
+ class Audio{
+  state='running';resume(){return Promise.resolve()}close(){return Promise.resolve()}
+  createAnalyser(){return {fftSize:1024,getFloatTimeDomainData(a){a.fill(rms)}}}createMediaStreamSource(){return {connect(){}}}
+ }
+ class RTC{
+  constructor(){this.connectionState='connected';this.commits=[];peers.push(this)}
+  createDataChannel(){return this.channel={readyState:'open',send:s=>this.commits.push(JSON.parse(s)),close:()=>{this.channel.readyState='closed'}}}
+  addTrack(track){this.track=track;assert.equal(track.enabled,false)}
+  async createOffer(){return {sdp:'offer'}} async setLocalDescription(){} async setRemoteDescription(){}
+  close(){this.connectionState='closed'}
+ }
+ const win={MediaRecorder:Recorder,AudioContext:Audio,...(realtime?{RTCPeerConnection:RTC}:{}),visualViewport:{height:740,width:402,offsetTop:0,addEventListener(){}},addEventListener(k,f){winEvents.set(k,f)}};
+ const nav={bluetooth:{},mediaDevices:{getUserMedia:async()=>{if(micGate)await micGate;const track={stopped:false,stop(){this.stopped=true},clone(){const t={enabled:true,stopped:false,stop(){this.stopped=true}};clones.push(t);return t}};tracks.push(track);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}}};
+ const fakeFetch=async(path,opts)=>{
+  if(path.startsWith(workerURL+'/'))path=new URL(path).pathname;
+  if(path==='/status')return Response.json({protocol:1,enabled:true});
+  if(path==='/proof'){proofCalls.push(JSON.parse(opts.body));if(proofResponse)return Response.json(proofResponse);return new Promise(resolve=>proofGates.push(resolve))}
+  if(path==='/referral'){referralCalls.push(JSON.parse(opts.body));return new Promise(resolve=>referralGates.push(resolve))}
+  if(path==='/token'){tokenCalls++;if(tokenGate)await tokenGate;return Response.json({value:'fake-token'})}
+  if(path==='https://api.openai.com/v1/realtime/calls'){rtcCalls++;return new Response('answer')}
+  assert.equal(path,'/transcribe');uploads.push(opts.body);return new Promise(resolve=>apiGates.push(resolve))
+ };
+ const prefsStorage=storage(saved);
+ const app=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio','performance','setInterval','clearInterval','sendCalls','sendGate',client+`;return {getRows:()=>liveRows,getPrefs:()=>({...settings}),getOutput:currentOutput,getManualOutput:()=>currentOutput(true),proofActive:()=>scheduler.active,holdStart,holdStop,start,stop,setWorkflow,setRecordMode,usesHold,renderLive,state:()=>({starting,recording,finishing,liveArmed,held:!!held,locked:!!held?.locked,streaming:!!held?.rtc?.active,warm:!!warmMic,waiting:holdJobs.size,reviewing:!!liveSession?.reviewing}),releaseWarmMic,cancelHoldPipeline,setProof:on=>settings.holdProof=on,arm:()=>{encodingReady=true;rx=shortRx=shortAck={};sendTransfer=async text=>{sendCalls.push(text);return sendGate()};liveArmed=true;update()}};`)(doc,win,nav,{host:'atom.test',pathname:'/'},prefsStorage,fakeFetch,()=>0,1,{now:()=>clock},fn=>{intervals.set(++seq,fn);return seq},id=>intervals.delete(id),sendCalls,()=>holdSend?new Promise(resolve=>sendGates.push(resolve)):true);
+ const tick=(n=14)=>{for(let i=0;i<n;i++){clock+=35;for(const f of intervals.values())f()}};
+ const result=async(text,i=0)=>{apiGates.splice(i,1)[0](Response.json({text,seconds:.5}));await flushTick()};
+ return {app,doc,nodes,events,winEvents,uploads,tracks,sendCalls,proofCalls,referralCalls,peers,clones,prefsStorage,rtcStats:()=>({tokenCalls,rtcCalls}),delayToken:()=>{let release;tokenGate=new Promise(r=>release=r);return release},rtEvent:v=>peers.at(-1).channel.onmessage({data:JSON.stringify(v)}),finishReferral:async(text)=>{referralGates.shift()(Response.json({text,model:"gpt-5.4",cost:0}));await flushTick()},tick,result,delaySend:()=>holdSend=true,finishSend:async()=>{sendGates.shift()(true);await flushTick()},finishProof:async(text)=>{proofGates.shift()(Response.json({text,model:'gpt-5.4-mini',cost:0}));await flushTick()},silence:()=>rms=0,speak:()=>rms=.04,delayMic:()=>{let release;micGate=new Promise(r=>release=r);return release},setProof:p=>proofResponse=p}
+}
+const hold=heldMock();await flushTick();hold.app.setWorkflow(true);assert(hold.app.usesHold());
+hold.app.arm();await hold.app.holdStart();assert(hold.app.state().recording);hold.tick();assert.equal(hold.uploads.length,0);assert.equal(hold.sendCalls.length,0);
+const heldDone=hold.app.holdStop();await flushTick();assert.equal(hold.uploads.length,1);assert(!hold.tracks[0].stopped);assert(hold.app.state().warm);assert.equal(hold.sendCalls.length,0);
+await hold.result('テストです。');await heldDone;assert.deepEqual(hold.sendCalls,['テストです。']);assert(hold.app.state().liveArmed);assert.equal(hold.app.getRows()[0].state,'sent');assert(!hold.app.state().held);
+// Second independent hold, identical speech is intentional, not duplicated by events.
+const warmStart=hold.app.holdStart();assert(hold.app.state().recording);await warmStart;assert.equal(hold.tracks.length,1);hold.tick();const second=hold.app.holdStop();await flushTick();await hold.result('テストです。');await second;assert.deepEqual(hold.sendCalls,['テストです。','テストです。']);
+hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();assert.equal(hold.uploads.length,2);assert.match(hold.nodes.get('msg').textContent,/送信しません/);
+// Cancel and short release before mic permission resolution: no upload or leaked mic.
+await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
+hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
+// Numeric guard blocks automatic sending and keeps original.
+const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-5.4-mini',cost:0});
+await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
+assert.equal(review.app.getRows()[0].text,'駆出率35%。');assert.equal(review.app.getRows()[0].state,'unsent');assert.equal(review.sendCalls.length,0);assert(!review.app.state().liveArmed);
+hold.app.setRecordMode('continuous');assert(!hold.app.usesHold());
+hold.app.setRecordMode('hold');assert(hold.app.usesHold());
+review.app.releaseWarmMic();
+console.log('Hold-to-talk UI: no API during hold, release once, warm mic reuse, repeated clips, silence, cancellation, permission race, optional proof safety and mode switch passed.');
+
+// Clinical prompt is derived from the user's カルテ校閲 plugin.
+// Its confirmation marker must never be delivered as keystrokes.
+let clinicalBody;
+globalThis.fetch=async(url,opts)=>{
+ assert.equal(url,'https://api.openai.com/v1/responses');clinicalBody=JSON.parse(opts.body);
+ return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'心エコーではびまん性壁運動低下を認めた。'}]}],usage:{input_tokens:100,output_tokens:10}})
+};
+const clinicalRes=await worker.fetch(req('/proof',{text:'新エコーでは未慢性脊菌運動低下を認めた。',clinical:true}),env);
+assert.equal(clinicalRes.status,200);assert.match(clinicalBody.instructions,/量足強水中流.*両側胸水貯留/);assert.match(clinicalBody.instructions,/投与経路・頻度/);assert.match(clinicalBody.instructions,/【要確認：原文の語句】/);assert.match(clinicalBody.instructions,/救急95%.*99%と推測しない/);
+await worker.fetch(req('/proof',{text:'架空の文。'}),env);assert(!clinicalBody.instructions.includes('【自動入力専用】'));
+
+function clinicalQueue(){
+ const rows=[],sent=[],calls=[],gates=[],warnings=[];
+ const q=makeLive({rows,armed:true,canSend:()=>true,change(){},halt:s=>warnings.push(s),send:async text=>{sent.push(text);return true},
+ review:raw=>{calls.push(raw);return new Promise(resolve=>gates.push(resolve))}});
+ const ack=(id,previous_item_id)=>q.event({type:'input_audio_buffer.committed',item_id:id,previous_item_id});
+ const final=(id,transcript)=>q.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript});
+ return {q,rows,sent,calls,gates,warnings,ack,final}
+}
+let cq=clinicalQueue();
+cq.ack('a',null);cq.ack('b','a');cq.q.event({type:'conversation.item.input_audio_transcription.delta',item_id:'a',delta:'新エコー'});
+assert.equal(cq.calls.length,0);
+cq.final('b','偽尿薬を開始。');await flushTick();assert.equal(cq.calls.length,0);
+cq.final('a','新エコーで評価。');cq.final('a','重複');await flushTick();assert.deepEqual(cq.calls,['新エコーで評価。']);assert(cq.q.reviewing);assert.equal(cq.sent.length,0);
+cq.q.finish();assert(cq.q.busy);assert.equal(cq.rows.length,0);
+cq.gates.shift()({text:'心エコーで評価。'});await flushTick();
+assert.deepEqual(cq.sent,['心エコーで評価。']);assert.deepEqual(cq.calls,['新エコーで評価。','偽尿薬を開始。']);assert(cq.q.busy);
+cq.gates.shift()({text:'利尿薬を開始。'});await flushTick();assert.deepEqual(cq.sent,['心エコーで評価。','利尿薬を開始。']);assert(!cq.q.busy);assert(cq.rows.every(r=>r.state==='sent'&&r.note==='AI校閲済'));
+
+cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','救急95%狭窄。');cq.final('b','胸痛なし。');await flushTick();cq.gates.shift()({text:'【要確認：救急95%】狭窄。',uncertain:true});await flushTick();assert.equal(cq.rows[0].text,'救急95%狭窄。');assert.match(cq.rows[0].note,/要確認/);assert(!cq.q.auto);assert.equal(cq.sent.length,0);
+cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,0);assert(cq.rows.every(r=>r.state==='unsent'));
+cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','心エコー。');cq.final('b','胸痛なし。');await flushTick();cq.q.finish({cancel:true});cq.gates.shift()({text:'変換済み。'});await flushTick();assert.deepEqual(cq.calls,['心エコー。']);assert.deepEqual(cq.rows.map(r=>r.text),['心エコー。','胸痛なし。']);assert.equal(cq.sent.length,0);assert(!cq.q.busy);
+console.log('Plugin-derived medical proofreading, ordered final-only reviews, immediate ordered delivery, duplicate suppression, stop flush and ambiguity/cancel safeguards passed.');
+
+// Common live control remains independent of the summary proof setting.
+const shared=heldMock();await flushTick();shared.app.setWorkflow(true);
+assert.equal(shared.nodes.get('liveProof').getAttribute('aria-pressed'),'false');
+shared.nodes.get('liveProof').onclick();assert.equal(shared.nodes.get('liveProof').getAttribute('aria-pressed'),'true');
+shared.app.setRecordMode('continuous');assert.equal(shared.nodes.get('liveProof').getAttribute('aria-pressed'),'true');
+shared.app.setRecordMode('hold');assert.equal(shared.nodes.get('liveProof').getAttribute('aria-pressed'),'true');
+console.log('Common real-time proofreading toggle persists across recording modes.');
+
+// Separate recording, transcription, proofreading and ordered HID delivery.
+// Start 2 while 1 is uploading, 3 while 1 is being proofread, 4 while 1 is
+// being typed; finish the transcription requests out of order.
+const burst=heldMock();await flushTick();burst.app.setWorkflow(true);burst.app.arm();burst.app.setProof(true);burst.delaySend();
+await burst.app.holdStart();burst.tick();const b1=burst.app.holdStop();await flushTick();
+assert.equal(burst.uploads.length,1);assert(!burst.nodes.get('start').disabled);assert(burst.nodes.get('workflowSummary').disabled);
+const b2start=burst.app.holdStart();assert(burst.app.state().recording);await b2start;burst.tick();const b2=burst.app.holdStop();await flushTick();
+assert.equal(burst.uploads.length,2);assert.equal(burst.tracks.length,1);assert(!burst.tracks[0].stopped);
+await burst.result('偽尿薬を開始。',1);await b2;assert.equal(burst.proofCalls.length,0);assert.equal(burst.sendCalls.length,0);
+await burst.result('新エコーを実施。');await b1;assert.equal(burst.proofCalls.length,1);assert.equal(burst.proofCalls[0].text,'新エコーを実施。');assert(burst.app.state().reviewing);
+assert(!burst.nodes.get('start').disabled);
+const b3start=burst.app.holdStart();assert(burst.app.state().recording);await b3start;burst.tick();const b3=burst.app.holdStop();await flushTick();
+assert.equal(burst.uploads.length,3);await burst.finishProof('心エコーを実施。');assert.deepEqual(burst.sendCalls,['心エコーを実施']);assert.equal(burst.proofCalls.length,2);
+const b4start=burst.app.holdStart();assert(burst.app.state().recording);await b4start;burst.tick();const b4=burst.app.holdStop();await flushTick();
+assert.equal(burst.uploads.length,4);assert.equal(burst.tracks.length,1);
+await burst.result('四文目。',1);await b4;await burst.result('三文目。');await b3;
+assert.equal(burst.sendCalls.length,1);await burst.finishProof('利尿薬を開始。');await burst.finishProof('三文目。');await burst.finishProof('四文目。');
+assert.equal(burst.sendCalls.length,1);assert(burst.nodes.get('workflowSummary').disabled);
+await burst.finishSend();assert.deepEqual(burst.sendCalls,['心エコーを実施','利尿薬を開始']);
+await burst.finishSend();assert.deepEqual(burst.sendCalls,['心エコーを実施','利尿薬を開始','三文目。']);
+await burst.finishSend();assert.deepEqual(burst.sendCalls,['心エコーを実施','利尿薬を開始','三文目。','四文目。']);
+await burst.finishSend();assert(burst.app.getRows().every(r=>r.state==='sent'));assert(!burst.nodes.get('workflowSummary').disabled);assert.equal(burst.uploads.length,4);assert.equal(burst.proofCalls.length,4);
+burst.nodes.get('micRelease').onclick();assert(burst.tracks[0].stopped);assert(!burst.app.state().warm);
+// Backgrounding cancels in-flight clip, disarms HID, releases microphone.
+const bg=heldMock();await flushTick();bg.app.setWorkflow(true);bg.app.arm();await bg.app.holdStart();bg.tick();const bgDone=bg.app.holdStop();await flushTick();assert(bg.app.state().warm);
+bg.doc.hidden=true;bg.events.get('visibilitychange')();assert(bg.tracks[0].stopped);assert(!bg.app.state().liveArmed);assert.equal(bg.app.state().waiting,0);
+await bg.result('中止前の録音。');await bgDone;assert.equal(bg.sendCalls.length,0);assert.equal(bg.app.getRows().length,0);
+bg.doc.hidden=false;await bg.app.holdStart();assert(bg.app.state().recording);bg.tick();await bg.app.holdStop(true);bg.app.releaseWarmMic();
+console.log('Parallel hold pipeline: same-gesture warm start, overlapping upload/proof/HID, out-of-order completion, exactly-once ordered delivery, controls and background cancellation passed.');
+
+// Minimal main screen, with diagnostics still available inside settings.
+const mainHtml=html.slice(html.indexOf('<main>'),html.indexOf('</main>'));
+const settingsHtml=html.slice(html.indexOf('<dialog id="settings"'),html.indexOf('<dialog id="ask">'));
+assert(!mainHtml.includes('id="measure"'));assert(!mainHtml.includes('患者情報は入力しないでください'));
+assert(settingsHtml.includes('id="measure"'));assert(settingsHtml.includes('患者情報は入力しないでください'));
+v=await simulate(['AUTO_READY|123459|3','HID_DONE|123459|3']);assert(v.ok&&v.hint==='');
+v=await simulate(['AUTO_READY|123459|3','HID_STOP|123459|1']);assert(!v.ok&&v.hint.includes('中断'));
+
+// Tap a prior finalized row to send it directly, without another API request,
+// text editing, or auto-send activation. Block overlapping/manual double taps.
+const replay=heldMock();await flushTick();replay.app.setWorkflow(true);replay.app.arm();
+await replay.app.holdStart();replay.tick();const replayFirst=replay.app.holdStop();await flushTick();await replay.result('架空の履歴。');await replayFirst;await flushTick();
+const bubble=replay.nodes.get('liveList').children[0];assert(!bubble.disabled);
+replay.nodes.get('liveAuto').onclick();assert(!replay.app.state().liveArmed);
+replay.delaySend();bubble.onclick();await flushTick();
+assert.deepEqual(replay.sendCalls,['架空の履歴。','架空の履歴。']);assert(bubble.disabled);assert(replay.nodes.get('start').disabled);
+bubble.onclick();await flushTick();assert.equal(replay.sendCalls.length,2);
+await replay.finishSend();assert(!bubble.disabled);assert.equal(replay.app.getRows()[0].state,'sent');assert.equal(replay.uploads.length,1);
+assert(!replay.app.state().liveArmed);replay.app.releaseWarmMic();
+console.log('Clean main UI and one-tap history resend without API, auto-send activation or overlapping duplicate sends passed.');
+
+// Thumb-friendly placement applies only to real-time hold-to-talk.
+assert.match(html,/\.workflow-live\.hold-layout #cloudRec\{order:10/);
+assert.match(html,/\.workflow-live\.hold-layout #cloudRec #start\{min-height:64px/);
+assert(!smokeMain.classList.contains('hold-layout'));
+smokeApp.setWorkflow(true);assert(smokeMain.classList.contains('hold-layout'));
+smokeNodes.get('continuousMode').onclick();assert(!smokeMain.classList.contains('hold-layout'));
+smokeNodes.get('holdMode').onclick();assert(smokeMain.classList.contains('hold-layout'));
+smokeApp.setWorkflow(false);assert(!smokeMain.classList.contains('hold-layout'));
+console.log('Bottom hold-to-talk placement, larger thumb target, continuous and summary layout restoration passed.');
+
+// A fresh page defaults to auto-send, but does not send without a confirmed
+// destination, and a deliberate OFF or safety stop survives a mode switch.
+const defaultAuto=heldMock();await flushTick();defaultAuto.app.setWorkflow(true);
+assert(defaultAuto.app.state().liveArmed);
+assert.equal(defaultAuto.nodes.get('liveAuto').getAttribute('aria-pressed'),'true');
+await defaultAuto.app.holdStart();defaultAuto.tick();const withoutBle=defaultAuto.app.holdStop();await flushTick();await defaultAuto.result('心不全の急性増悪。');await withoutBle;
+assert.equal(defaultAuto.app.getRows()[0].text,'心不全の急性増悪');
+assert.equal(defaultAuto.app.getRows()[0].state,'unsent');assert.equal(defaultAuto.sendCalls.length,0);assert(!defaultAuto.app.state().liveArmed);
+defaultAuto.app.setWorkflow(false);defaultAuto.app.setWorkflow(true);assert(!defaultAuto.app.state().liveArmed);
+defaultAuto.app.arm();defaultAuto.nodes.get('liveAuto').onclick();assert(!defaultAuto.app.state().liveArmed);
+defaultAuto.app.setWorkflow(false);defaultAuto.app.setWorkflow(true);assert(!defaultAuto.app.state().liveArmed);
+defaultAuto.app.releaseWarmMic();
+const punct = new Function(client.slice(client.indexOf('function normalizeNoteEndings'),client.indexOf('function splitLiveSentences'))+';return normalizeNoteEndings')();
+assert.equal(punct('心不全の急性増悪。\n下腿浮腫なし。\n退院後外来フォロー予定。'), '心不全の急性増悪\n下腿浮腫なし\n退院後外来フォロー予定');
+assert.equal(punct('胸痛なし。呼吸困難なし。'), '胸痛なし。呼吸困難なし');
+assert.equal(punct('利尿薬の静脈内投与を開始した。\n胸痛は認めない。'), '利尿薬の静脈内投与を開始した。\n胸痛は認めない。');
+console.log('Default live auto-send, disconnection safeguard, explicit OFF persistence and nominal-ending punctuation passed.');
+
+
+// A single recording control supports normal release, swipe-lock, and a
+// deliberate second tap. A cancelled pointer must never upload a clip.
+const gesture=heldMock();await flushTick();gesture.app.setWorkflow(true);gesture.app.arm();
+const mic=gesture.nodes.get('start'),evt=(y,id=1)=>({pointerId:id,clientY:y,button:0,isPrimary:true,preventDefault(){}});
+assert.equal(gesture.nodes.get('label').textContent,'長押し');assert(gesture.nodes.get('liveDraft').hidden);
+mic.onpointerdown(evt(350));await flushTick();gesture.tick();assert(gesture.app.state().recording);assert(!gesture.nodes.get('liveDraft').hidden);
+gesture.winEvents.get('pointermove')(evt(325));assert(!gesture.app.state().locked);
+gesture.winEvents.get('pointermove')(evt(285));assert(gesture.app.state().locked);assert(mic.classList.contains('locked'));
+gesture.winEvents.get('pointerup')(evt(285));mic.onlostpointercapture(evt(285));
+assert(gesture.app.state().recording);assert.equal(gesture.uploads.length,0);
+gesture.tick();mic.onpointerdown(evt(350,2));gesture.winEvents.get('pointerup')(evt(350,2));await flushTick();
+assert(!gesture.app.state().recording);assert(!gesture.app.state().locked);assert.equal(gesture.uploads.length,1);assert(!gesture.nodes.get('liveDraft').hidden);
+await gesture.result('長押し録音です。');await flushTick();assert.deepEqual(gesture.sendCalls,['長押し録音です。']);assert(gesture.nodes.get('liveDraft').hidden);
+assert.equal(gesture.nodes.get('liveList').children[0].children[1].textContent,'✓');
+mic.onpointerdown(evt(350,3));await flushTick();gesture.tick();gesture.winEvents.get('pointerup')(evt(350,3));await flushTick();
+assert.equal(gesture.uploads.length,2);await gesture.result('通常の録音です。');await flushTick();assert.equal(gesture.sendCalls.length,2);
+mic.onpointerdown(evt(350,4));await flushTick();gesture.tick();gesture.winEvents.get('pointermove')(evt(280,4));gesture.winEvents.get('pointercancel')(evt(280,4));await flushTick();
+assert(!gesture.app.state().recording);assert.equal(gesture.uploads.length,2);
+mic.onpointerdown(evt(350,5));await flushTick();gesture.tick();gesture.winEvents.get('pointermove')(evt(280,5));gesture.winEvents.get('pointerup')(evt(280,5));assert(gesture.app.state().locked);
+gesture.doc.hidden=true;gesture.events.get('visibilitychange')();await flushTick();assert(!gesture.app.state().recording);assert(!gesture.app.state().warm);assert.equal(gesture.uploads.length,2);
+assert(!html.includes('長押しして話す · 音声は離した後に送信'));assert(!html.includes('id="liveDraftLabel"'));assert.match(html,/id="liveAuto" class="switch" aria-pressed="true"><span>自動送信<\/span><span class="toggle-mark"/);
+console.log('Chat bubbles, conditional typing indicator, small accessible mode toggles, swipe-to-lock, tap-to-finish, normal release and cancel safety passed.');
+
+
+// A reload of earlier preferences cannot re-enable background proofreading
+// or a cloud microphone in the text-send tab.
+const textOnly=heldMock({care:true,source:'cloud',nativeVersion:1,speedDefaultVersion:1,holdProof:true});await flushTick();
+assert(textOnly.nodes.get('cloudRec').hidden);assert(!textOnly.nodes.get('editor').hidden);assert(!textOnly.app.proofActive());
+const textField=textOnly.nodes.get('field');textField.value='胸水中流';textField.oninput();await flushTick();
+assert.equal(textOnly.proofCalls.length,0);assert.equal(textOnly.app.getOutput(),'胸水中流');
+assert(!textOnly.nodes.get('proof').disabled);await textOnly.nodes.get('proof').onclick();await flushTick();
+assert.equal(textOnly.proofCalls.length,1);assert(!textOnly.nodes.get('nativeOut').hidden);assert.equal(textOnly.app.getOutput(),'');
+await textOnly.finishProof('胸水貯留');assert.equal(textOnly.app.getOutput(),'胸水貯留');assert(!textOnly.app.proofActive());
+textField.value='下腿浮腫';textField.oninput();await flushTick();
+assert.equal(textOnly.app.getOutput(),'下腿浮腫');assert.equal(textOnly.proofCalls.length,1);assert(textOnly.nodes.get('nativeOut').hidden);
+textOnly.app.setWorkflow(true);assert(!textOnly.nodes.get('cloudRec').hidden);assert.equal(textOnly.nodes.get('liveProof').getAttribute('aria-pressed'),'true');
+textOnly.app.setWorkflow(false);assert(textOnly.nodes.get('cloudRec').hidden);assert(!textOnly.app.proofActive());
+console.log('Saved legacy preferences cannot trigger automatic text proofreading; manual tap, raw editing and independent voice options passed.');
+
+// Separate referral API: full text, author instructions, same origin / authentication, no storage.
+let referralUpstream;
+globalThis.fetch=async(url,opts)=>{
+ referralUpstream={url,body:JSON.parse(opts.body)};
+ return Response.json({status:"completed",output:[{content:[{type:"output_text",text:"平素より大変お世話になっております。\n\n心不全。"}]}],usage:{input_tokens:100,output_tokens:10}})
+};
+assert.equal((await worker.fetch(req('/referral',{text:'心不全'},'https://evil.test'),env)).status,403);
+assert.equal((await worker.fetch(new Request(site+'/referral',{method:'POST'}),env)).status,403);
+assert.equal((await worker.fetch(req('/referral',{text:'心不全'}),{})).status,503);
+assert.equal((await worker.fetch(req('/referral',{text:' '.repeat(50)}),env)).status,400);
+assert.equal((await worker.fetch(req('/referral',{text:'心'.repeat(6001)}),env)).status,400);
+const fullInput='心不全についての架空の経過。'.repeat(100);
+const referralResponse=await(await worker.fetch(req('/referral',{text:fullInput,model:'gpt-5.4'}),env)).json();
+assert.equal(referralUpstream.url,'https://api.openai.com/v1/responses');
+assert.equal(referralUpstream.body.input,fullInput);assert.equal(referralUpstream.body.store,false);
+assert.equal(referralUpstream.body.model,'gpt-5.4');assert.match(referralUpstream.body.instructions,/平素より大変お世話になっております/);
+assert.match(referralUpstream.body.instructions,/時系列/);assert.match(referralUpstream.body.instructions,/日本語の正式医学用語/);
+assert.match(referralResponse.text,/心不全。$/); // do not apply chart-note punctuation stripping to letters
+assert.match(html,/id="documentActions"[^>]*><button id="proof"[^>]*>校閲<\/button><button id="referral"[^>]*>紹介状作成<\/button>/);
+
+const letters=heldMock();await flushTick();letters.app.arm();
+const letterField=letters.nodes.get('field'),letterResult=letters.nodes.get('corrected'),letterButton=letters.nodes.get('referral');
+letterField.value='12月1日心不全入院 EF35%';letterField.oninput();await flushTick();
+assert.equal(letters.referralCalls.length,0);assert(!letterButton.disabled);
+let gen=letterButton.onclick();await flushTick();letters.nodes.get('no').onclick();await gen;assert.equal(letters.referralCalls.length,0);
+gen=letterButton.onclick();await flushTick();letters.nodes.get('yes').onclick();await flushTick();
+assert.equal(letters.referralCalls.length,1);assert.equal(letters.proofCalls.length,0);
+assert.equal(letters.app.getOutput(),'');assert(letters.nodes.get('send').disabled);
+await letters.finishReferral('平素より大変お世話になっております。\n\n12月1日に心不全で入院され、左室駆出率は35%でした。');await gen;
+assert.equal(letters.nodes.get('nativeTitle').textContent,'紹介状案');assert.equal(letterField.value,'12月1日心不全入院 EF35%');
+assert(letters.app.getOutput().includes('平素より'));assert.equal(letters.sendCalls.length,0);assert(!letters.nodes.get('send').disabled);
+gen=letterButton.onclick();await flushTick();letters.nodes.get('yes').onclick();await flushTick();
+await letters.finishReferral('12月1日に入院。駆出率53%。【要確認：原文】');await gen;
+assert(!letters.nodes.get('send').disabled);assert.equal(letters.app.getOutput(),'');
+assert.equal(letters.app.getManualOutput(),'12月1日に入院。駆出率53%。【要確認：原文】');
+assert(!letters.nodes.get('numberReview').hidden);
+letters.nodes.get('send').onclick();assert.equal(letters.sendCalls.at(-1),letters.app.getManualOutput());
+letters.nodes.get('reviewNumbers').onclick();assert.equal(letters.app.getOutput(),''); // uncertainty still blocks automatic output
+assert(!letters.nodes.get('send').disabled);
+letterResult.value='12月1日に心不全で入院。駆出率35%。';letterResult.oninput();assert.equal(letters.app.getOutput(),letterResult.value);
+gen=letterButton.onclick();await flushTick();letters.nodes.get('yes').onclick();await flushTick();
+letterField.value='別の架空症例';letterField.oninput();await letters.finishReferral('古い結果');await gen;
+assert.equal(letters.app.getOutput(),'別の架空症例');assert(letters.nodes.get('nativeOut').hidden);
+await letters.nodes.get('proof').onclick();await flushTick();assert.equal(letters.proofCalls.length,1);await letters.finishProof('別の架空症例');assert.equal(letters.nodes.get('nativeTitle').textContent,'校閲結果');
+assert.equal(letters.sendCalls.length,1);
+console.log('Referral: explicit manual transfer allows warnings and preserves markers; automatic output remains guarded, stale results rejected.');
+// Ordinary proofreading also retains numeric warnings while permitting manual send.
+letterField.value='EF35%';letterField.oninput();await letters.nodes.get('proof').onclick();await flushTick();
+await letters.finishProof('EF53%');assert(!letters.nodes.get('numberReview').hidden);
+assert.equal(letters.app.getOutput(),'');assert.equal(letters.app.getManualOutput(),'EF53%');assert(!letters.nodes.get('send').disabled);
+letters.nodes.get('send').onclick();assert.equal(letters.sendCalls.at(-1),'EF53%');
+console.log('Text proofreading: unacknowledged numeric warnings remain visible and manual transmission works.');
+
+
+// Locked hold switches to realtime only after the swipe. The local prefix
+// precedes all streamed finals, even when its file API returns later.
+const locked=heldMock(undefined,true);await flushTick();locked.app.setWorkflow(true);locked.app.arm();
+const lockButton=locked.nodes.get('start');
+lockButton.onpointerdown(evt(350,10));await flushTick();locked.tick();
+assert.equal(locked.rtcStats().tokenCalls,0);assert.equal(locked.uploads.length,0);
+locked.winEvents.get('pointermove')(evt(280,10));locked.winEvents.get('pointerup')(evt(280,10));await flushTick();await flushTick();
+assert(locked.app.state().streaming);assert(locked.app.state().recording);assert.equal(locked.rtcStats().tokenCalls,1);assert.equal(locked.rtcStats().rtcCalls,1);
+assert.equal(locked.uploads.length,1);assert.equal(locked.clones[0].enabled,true);assert.equal(locked.sendCalls.length,0);
+locked.tick();assert(!locked.nodes.get('liveCommit').hidden);assert(!locked.nodes.get('liveCommit').disabled);
+locked.nodes.get('liveCommit').onclick();assert.equal(locked.peers[0].commits.length,1);
+locked.rtEvent({type:'input_audio_buffer.committed',item_id:'rt1',previous_item_id:null});
+locked.rtEvent({type:'conversation.item.input_audio_transcription.delta',item_id:'rt1',delta:'途中の文字',event_id:'d1'});
+assert(!locked.nodes.get('liveInterim').hidden);assert.equal(locked.nodes.get('liveInterim').textContent,'途中の文字');assert.equal(locked.sendCalls.length,0);
+locked.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'rt1',transcript:'固定後の文です。'});
+assert.equal(locked.sendCalls.length,0);await locked.result('固定前の文です。');await flushTick();
+assert.deepEqual(locked.sendCalls,['固定前の文です。','固定後の文です。']);assert(locked.app.state().recording);assert(locked.nodes.get('liveInterim').hidden);
+locked.tick();locked.nodes.get('liveCommit').onclick();
+locked.rtEvent({type:'input_audio_buffer.committed',item_id:'rt2',previous_item_id:'rt1'});
+locked.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'rt2',transcript:'続く文です。'});await flushTick();
+assert.deepEqual(locked.sendCalls,['固定前の文です。','固定後の文です。','続く文です。']);
+await locked.app.holdStop();assert(!locked.app.state().recording);assert(!locked.app.state().held);assert.equal(locked.clones[0].stopped,true);assert.equal(locked.uploads.length,1);assert(locked.app.state().liveArmed);
+await locked.app.holdStart();locked.tick();const ordinary=locked.app.holdStop();await flushTick();assert.equal(locked.rtcStats().tokenCalls,1);await locked.result('次の通常録音です。');await ordinary;
+assert.deepEqual(locked.sendCalls,['固定前の文です。','固定後の文です。','続く文です。','次の通常録音です。']);
+locked.app.releaseWarmMic();
+// If a user stops during negotiation, preserve the entire local clip and never
+// activate the streaming track after the stop.
+const negotiating=heldMock(undefined,true);await flushTick();negotiating.app.setWorkflow(true);negotiating.app.arm();const resumeToken=negotiating.delayToken();
+const nButton=negotiating.nodes.get('start');nButton.onpointerdown(evt(350,11));await flushTick();negotiating.tick();
+negotiating.winEvents.get('pointermove')(evt(280,11));negotiating.winEvents.get('pointerup')(evt(280,11));await flushTick();
+assert.equal(negotiating.rtcStats().tokenCalls,1);assert.equal(negotiating.uploads.length,0);assert.equal(negotiating.clones[0].enabled,false);
+const nStop=negotiating.app.holdStop();await flushTick();assert.equal(negotiating.uploads.length,1);assert(negotiating.clones[0].stopped);
+resumeToken();await flushTick();assert.equal(negotiating.rtcStats().rtcCalls,0);
+await negotiating.result('接続中に終了しました。');await nStop;assert.deepEqual(negotiating.sendCalls,['接続中に終了しました。']);negotiating.app.releaseWarmMic();
+console.log('Swipe-lock realtime: local prefix ordering, visible deltas, automatic sends while held, return to ordinary holds, and stop during negotiation checked.');
+
+// In manual mode, locked streaming displays and retains finals but never sends.
+const lockManual=heldMock(undefined,true);await flushTick();lockManual.app.setWorkflow(true);lockManual.app.arm();lockManual.nodes.get('liveAuto').onclick();
+const lmButton=lockManual.nodes.get('start');lmButton.onpointerdown(evt(350,12));await flushTick();lockManual.tick();
+lockManual.winEvents.get('pointermove')(evt(280,12));lockManual.winEvents.get('pointerup')(evt(280,12));await flushTick();await flushTick();
+assert(lockManual.app.state().streaming);await lockManual.result('固定前です。');lockManual.tick();lockManual.nodes.get('liveCommit').onclick();
+lockManual.rtEvent({type:'input_audio_buffer.committed',item_id:'manual1',previous_item_id:null});
+lockManual.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'manual1',transcript:'固定中です。'});await flushTick();
+assert.equal(lockManual.sendCalls.length,0);assert.deepEqual(lockManual.app.getRows().map(v=>v.state),['unsent','unsent']);
+await lockManual.app.holdStop();assert(!lockManual.app.state().held);lockManual.app.releaseWarmMic();
+// Background during fixed recording aborts streaming and local uploads, disarms
+// auto-send, and closes the clone; subsequent late realtime events are ignored.
+const lockBg=heldMock(undefined,true);await flushTick();lockBg.app.setWorkflow(true);lockBg.app.arm();
+lockBg.nodes.get('start').onpointerdown(evt(350,13));await flushTick();lockBg.tick();lockBg.winEvents.get('pointermove')(evt(280,13));lockBg.winEvents.get('pointerup')(evt(280,13));await flushTick();await flushTick();
+assert(lockBg.app.state().streaming);lockBg.doc.hidden=true;lockBg.events.get('visibilitychange')();await flushTick();
+assert(!lockBg.app.state().held);assert(!lockBg.app.state().liveArmed);assert(lockBg.clones[0].stopped);assert.equal(lockBg.sendCalls.length,0);
+lockBg.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'late',transcript:'送ってはいけない'});await flushTick();assert.equal(lockBg.sendCalls.length,0);
+await lockBg.result('遅れた固定前');await flushTick();assert.equal(lockBg.sendCalls.length,0);
+console.log('Locked realtime manual mode and background cancellation safety passed.');
+
+// Settings are global, match the real recording/document controls, and save
+// on change from either tab without turning a manual send into auto-send.
+const cfg=heldMock({recordMode:'hold',holdProof:false,proofModel:'gpt-5.4',pause:1500,delay:'low',terms:'PCI',nativeVersion:1,speedDefaultVersion:1});await flushTick();
+cfg.nodes.get('pref').onclick();
+assert(cfg.nodes.get('settings').open);assert.equal(cfg.nodes.get('holdMode').getAttribute('aria-pressed'),'true');
+assert.equal(cfg.nodes.get('continuousMode').getAttribute('aria-pressed'),'false');
+assert(!cfg.nodes.get('recordModes').hidden);assert(!cfg.nodes.get('cloudSettings').hidden);
+assert(cfg.nodes.get('encoding').disabled&&cfg.nodes.get('encodingMac').disabled&&cfg.nodes.get('encodingHex').disabled&&cfg.nodes.get('speed').disabled);
+assert.match(cfg.nodes.get('deviceSettingsState').textContent,/Bluetooth接続後/);
+assert.equal(cfg.nodes.get('apiState').textContent,'AI接続済み');
+cfg.nodes.get('continuousMode').onclick();
+assert.equal(cfg.nodes.get('continuousMode').getAttribute('aria-pressed'),'true');assert.equal(cfg.app.getPrefs().recordMode,'continuous');
+cfg.nodes.get('holdProof').value='on';cfg.nodes.get('holdProof').onchange();
+cfg.nodes.get('delay').value='medium';cfg.nodes.get('delay').onchange();
+cfg.nodes.get('pause').value='1000';cfg.nodes.get('pause').onchange();
+assert.equal(cfg.app.getPrefs().idleStop,20);cfg.nodes.get('idleStop').value='45';cfg.nodes.get('idleStop').onchange();
+cfg.nodes.get('proofModel').value='gpt-5.4-mini';cfg.nodes.get('proofModel').onchange();
+cfg.nodes.get('terms').value='LVEF、PCI';cfg.nodes.get('terms').oninput();
+const savedCfg=JSON.parse(cfg.prefsStorage.value);assert.equal(savedCfg.recordMode,'continuous');assert.equal(savedCfg.holdProof,true);assert.equal(savedCfg.proofModel,'gpt-5.4-mini');assert.equal(savedCfg.pause,1000);assert.equal(savedCfg.idleStop,45);assert.equal(savedCfg.delay,'medium');assert.equal(savedCfg.terms,'LVEF、PCI');
+cfg.nodes.get('save').onclick();assert(!cfg.nodes.get('settings').open);cfg.app.setWorkflow(true);
+assert(!cfg.app.usesHold());assert.equal(cfg.nodes.get('liveProof').getAttribute('aria-pressed'),'true');
+cfg.nodes.get('liveProof').onclick();assert.equal(cfg.app.getPrefs().holdProof,false);
+cfg.nodes.get('pref').onclick();assert.equal(cfg.nodes.get('holdProof').value,'off');
+cfg.nodes.get('holdMode').onclick();assert(cfg.app.usesHold());assert.match(cfg.nodes.get('recordModeHelp').textContent,/上スワイプ/);
+assert.match(settingsHtml,/校閲・紹介状生成のモデル/);assert.match(settingsHtml,/文確定までの無音時間/);
+assert(!settingsHtml.includes('無音・入力停止'));assert(!settingsHtml.includes('音声入力の設定'));assert.match(settingsHtml,/変更は自動保存/);
+console.log('Settings: globally available current recording selection, persistence, UI toggle synchronization, clear hardware availability and labels, no hidden stale input-mode settings.');
+
+// Inactivity is independent of the utterance commit clock. No speech at all
+// closes both streaming variants automatically, without committing empty audio.
+const idleContinuous=heldMock({recordMode:'continuous',idleStop:10,nativeVersion:1,speedDefaultVersion:1},true);
+await flushTick();idleContinuous.app.setWorkflow(true);idleContinuous.app.arm();idleContinuous.silence();
+const cStart=idleContinuous.app.start();idleContinuous.nodes.get('yes').onclick();await cStart;
+assert(idleContinuous.app.state().recording);assert.equal(idleContinuous.rtcStats().rtcCalls,1);
+idleContinuous.tick(285);assert(idleContinuous.app.state().recording);
+idleContinuous.tick(2);await flushTick();
+assert(!idleContinuous.app.state().recording);assert(!idleContinuous.app.state().finishing);
+assert.equal(idleContinuous.peers[0].commits.length,0);assert.equal(idleContinuous.peers[0].connectionState,'closed');
+assert(idleContinuous.tracks[0].stopped);assert.match(idleContinuous.nodes.get('msg').textContent,/10秒間音声がない/);
+idleContinuous.tick(2000);assert.equal(idleContinuous.rtcStats().rtcCalls,1);
+
+// Voice resets the idle deadline; a sentence commit does not. On idle expiry
+// retain the final text and close the peer, without reopening or uploading a
+// duplicate prefix. The cold start silence case is covered separately below.
+const idleLocked=heldMock({recordMode:'hold',idleStop:20,nativeVersion:1,speedDefaultVersion:1},true);
+await flushTick();idleLocked.app.setWorkflow(true);idleLocked.app.arm();idleLocked.silence();
+idleLocked.nodes.get('start').onpointerdown(evt(350,20));await flushTick();
+idleLocked.winEvents.get('pointermove')(evt(280,20));idleLocked.winEvents.get('pointerup')(evt(280,20));await flushTick();await flushTick();
+assert(idleLocked.app.state().streaming);assert.equal(idleLocked.uploads.length,0);
+idleLocked.tick(490);assert(idleLocked.app.state().recording);
+idleLocked.speak();idleLocked.tick(15);idleLocked.silence();
+idleLocked.tick(60);assert.equal(idleLocked.peers[0].commits.length,1);
+idleLocked.rtEvent({type:'input_audio_buffer.committed',item_id:'idle1',previous_item_id:null});
+idleLocked.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'idle1',transcript:'無音終了前の確定文です。'});await flushTick();
+idleLocked.tick(510);assert(idleLocked.app.state().recording);
+idleLocked.tick(3);await flushTick();
+assert(!idleLocked.app.state().recording);assert(!idleLocked.app.state().held);assert(idleLocked.clones[0].stopped);
+assert(idleLocked.tracks[0].stopped);assert.equal(idleLocked.peers[0].commits.length,1);
+assert.deepEqual(idleLocked.sendCalls,['無音終了前の確定文です。']);assert.match(idleLocked.nodes.get('msg').textContent,/20秒間音声がない/);
+idleLocked.tick(2000);assert.equal(idleLocked.rtcStats().rtcCalls,1);
+
+// A locked gesture that never acquires an audio token is also stopped by the
+// idle timer, and will not create a late peer or upload a silent local file.
+const idleNegotiation=heldMock({recordMode:'hold',idleStop:10,nativeVersion:1,speedDefaultVersion:1},true);
+await flushTick();idleNegotiation.app.setWorkflow(true);idleNegotiation.app.arm();idleNegotiation.silence();
+const releaseIdleToken=idleNegotiation.delayToken();idleNegotiation.nodes.get('start').onpointerdown(evt(350,21));await flushTick();
+idleNegotiation.winEvents.get('pointermove')(evt(280,21));idleNegotiation.winEvents.get('pointerup')(evt(280,21));await flushTick();
+idleNegotiation.tick(287);await flushTick();assert(!idleNegotiation.app.state().held);assert(idleNegotiation.clones[0].stopped);assert(idleNegotiation.tracks[0].stopped);
+releaseIdleToken();await flushTick();assert.equal(idleNegotiation.rtcStats().rtcCalls,0);assert.equal(idleNegotiation.uploads.length,0);
+
+const badIdle=heldMock({idleStop:0,nativeVersion:1,speedDefaultVersion:1});await flushTick();assert.equal(badIdle.app.getPrefs().idleStop,20);
+console.log('Idle shutdown: 10/20 second elapsed thresholds, voice reset, commit independence, final retention, no silent upload or reconnect, negotiation cancellation, saved and invalid defaults passed.');
+// Continuous mode hidden during a pending token request: no SDP or media
+// connection is opened after the view has been backgrounded.
+const hiddenStart=heldMock({recordMode:'continuous',nativeVersion:1,speedDefaultVersion:1},true);
+await flushTick();hiddenStart.app.setWorkflow(true);hiddenStart.app.arm();
+const releaseHiddenToken=hiddenStart.delayToken();
+const hiddenStartTask=hiddenStart.app.start();hiddenStart.nodes.get('yes').onclick();await flushTick();
+assert.equal(hiddenStart.rtcStats().tokenCalls,1);hiddenStart.doc.hidden=true;hiddenStart.events.get('visibilitychange')();
+assert(hiddenStart.tracks[0].stopped);
+releaseHiddenToken();await hiddenStartTask;assert.equal(hiddenStart.rtcStats().rtcCalls,0);assert(!hiddenStart.app.state().recording);
+console.log('Continuous startup cancellation closes microphone and prevents late API connection.');
+
+// Unit normalization is transcription/formatting only, not clinical conversion.
+const normalizeMedicalUnits=new Function(client.slice(client.indexOf('function normalizeMedicalUnits('),client.indexOf('function numberTokens('))+';return normalizeMedicalUnits')();
+for(const [raw,expected] of [
+ ['尿量1350ミリリットルパーデイ','尿量1350 mL/day'],
+ ['尿量1,350ミリリットル パー デイ。','尿量1,350 mL/day。'],
+ ['尿量1350ml/日','尿量1350 mL/day'],
+ ['5ミリグラムパーデー','5 mg/day'],
+ ['酸素3リットルパーミニット','酸素3 L/min'],
+ ['平均血圧70ミリメートル水銀柱','平均血圧70 mmHg'],
+ ['0.1マイクログラムパーキログラムパーミニット','0.1 μg/kg/min'],
+ ['血糖120ミリグラムパーデシリットル','血糖120 mg/dL'],
+ ['0.5ミリリットルパーアワー','0.5 mL/h'],
+ ['EF35パーセント','EF35%'],
+ ['5ミリ','5ミリ'],
+ ['5ミリリットル','5 mL'],
+ ['【要確認：5ミリリットルパーデイ】','【要確認：5ミリリットルパーデイ】'],
+ ['尿量なし','尿量なし'],
+ ['体重60kg','体重60 kg'],
+ ['BMI21.5','BMI21.5']
+]){
+ assert.equal(normalizeMedicalUnits(raw),expected,raw);
+ assert.equal(normalizeMedicalUnits(expected),expected,'idempotence: '+expected);
+}
+for(const [a,b] of [
+ ['尿量1350ミリリットルパーデイ','尿量1350 mL/day'],
+ ['0.1マイクログラムパーキログラムパーミニット','0.10 μg/kg/min'],
+ ['三ミリグラム','3 mg'],
+ ['血圧120/80mmHg','血圧120/80 mmHg'],
+ ['10センチメートル水柱','10 cmH2O']
+])assert.equal(numericReview(a,b),null,a);
+for(const [a,b] of [
+ ['尿量1350 mL/day','尿量1350 mL/h'],
+ ['5 mg','5 μg'],
+ ['0.1 μg/kg/min','0.1 μg/min'],
+ ['5 mL','5'],
+ ['5','5 mg'],
+ ['5 mg、10','5、10 mg']
+])assert(numericReview(a,b),a+' → '+b);
+// A model that still emits the spoken-out unit is fixed at the server boundary.
+globalThis.fetch=async(url,options)=>{
+ const body=JSON.parse(options.body);assert.match(body.instructions,/尿量1350ミリリットルパーデイ→尿量1350 mL\/day/);
+ return Response.json({status:'completed',output:[{content:[{type:'output_text',text:'尿量1350ミリリットルパーデイ'}]}],usage:{input_tokens:100,output_tokens:10}});
+};
+for(const endpoint of ['/proof','/referral']){
+ const result=await (await worker.fetch(req(endpoint,{text:'尿量1350ミリリットルパーデイ'}),env)).json();
+ assert.equal(result.text,'尿量1350 mL/day');
+}
+console.log('Medical units: exact spoken example, rate/denominator normalization, idempotence, no inferred units, unchanged warning markers, unit mismatch safety and server fallback passed.');
+
+// OTA package parsing, framing and status: a local file only; old/oversized/damaged packages rejected.
+const otaParser=new Function(client.slice(client.indexOf('function parseOtaPackage('),client.indexOf('function renderOta('))+';return {parseOtaPackage,otaDataFrame,otaStatusParse}')();
+const manifestBytes=new Uint8Array(54+70+32768),manifestView=new DataView(manifestBytes.buffer);
+manifestBytes.set(new TextEncoder().encode('ATOMC124'));manifestView.setUint32(8,1,true);manifestView.setUint32(12,1002,true);manifestView.setUint32(16,32768,true);manifestView.setUint16(52,70,true);
+const otaParsed=otaParser.parseOtaPackage(manifestBytes,1001);assert.equal(otaParsed.build,1002);assert.equal(otaParsed.image.length,32768);assert.equal(otaParsed.header.length,124);
+assert.throws(()=>otaParser.parseOtaPackage(manifestBytes,1002));assert.throws(()=>otaParser.parseOtaPackage(manifestBytes.slice(0,-1),1001));
+const mismatch=manifestBytes.slice();mismatch[0]=0;assert.throws(()=>otaParser.parseOtaPackage(mismatch,1001));
+assert.deepEqual([...otaParser.otaDataFrame(Uint8Array.of(10,20,30,40),2,2)],[2,2,0,0,0,30,40]);
+assert.deepEqual(otaParser.otaStatusParse('V|1002|PENDING'),{build:1002,pending:true});assert.deepEqual(otaParser.otaStatusParse('V|1001|OK'),{build:1001,pending:false});assert.equal(otaParser.otaStatusParse('ERR|SIGNATURE'),null);
+assert.match(html,/Atom本体の更新/);assert.match(html,/type="file" accept=".atomota"/);
+console.log('OTA signed package format, build monotonicity, length, offset and status checks passed.');

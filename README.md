@@ -1,0 +1,88 @@
+# Atom Voice（開発中・実機検証用）
+
+スマートフォンからBluetooth経由でM5Stack ATOM S3 Liteへ文章を送信し、USBキーボードとしてPCへ入力するツールです。テキスト送信に加え、利用者自身のAPIで日本語音声認識、カルテ校閲、紹介状作成を利用できます。
+
+**現在はソースコード公開段階です。** 共通コンソールの公開URL・一般配布用ファームウェアは準備中。患者を特定できる情報による試験は行わないでください。
+
+ライセンス：MIT（詳細は [LICENSE](LICENSE)）。
+
+## 構成
+
+- **GitHub**：ソースの唯一の管理場所。将来、Releaseに署名済みAtomファームウェアを添付する。
+- **公開者のCloudflare**：全員が開く共通コンソール。静的アセット専用のWorker（`console/wrangler.jsonc`）で配信。API、DB、認証用サーバー、利用者キー、音声ファイルを置かない。通常の閲覧ではWorkerスクリプトを実行しない。
+- **各利用者のCloudflare**：個別のAI API Worker（ルートの `wrangler.jsonc`）。利用者自身のOpenAI APIキーをSecretに登録。校閲、紹介状、録音認識、Realtimeの短時間接続用資格情報発行に限定。Realtime音声は端末からOpenAIへのWebRTC通信。共通コンソールの配信元に文章・音声は送信しない設計。
+- **利用者のスマホ**：BluefyなどWeb Bluetooth対応ブラウザでAtomへ送信。AI未接続でもテキスト入力・PC送信・署名済みローカルOTAファイルによる更新が可能。
+
+```
+                    GitHub（ソース・Release）
+                          │
+                   Git連携／自動配信
+                          ▼
+             公開者のCloudflare（静的コンソール）
+                          │ HTML/CSS/JSのみ
+                          ▼
+利用者のiPhone ── Bluetooth ── Atom S3 Lite ── USB HID ── PC
+       │
+       └── 利用者自身のCloudflare Worker ── OpenAI API
+       └── OpenAI Realtime（短時間資格情報で直接通信）
+```
+
+静的コンソールの閲覧はCloudflareの現行仕様では無料・無制限。API Workerは各自のアカウントに所属する。料金・条件変更、無料枠、OpenAI料金は利用者が確認する。中央のAPI中継や共通APIキーは用意しない。
+
+## 1. 公開者が準備するコンソール
+
+1. このリポジトリ（https://github.com/jorge0061/AtomVoice）にソースコードを管理する。秘密ファイル・患者データ・個人試験用OTAは入れない。生成された静的アセットはビルド時に作成する。
+2. Node.js 22以降で `npm test`、`npm run build`。出力は `console/public/` の静的ファイルのみ。
+3. Cloudflare Workers & Pages → Create application → GitHubから同じリポジトリを接続。Worker名を `atom-voice-console` とし、プロジェクトのルートをリポジトリ最上位にする。
+   - Build command: `npm run build`
+   - Deploy command: `npx wrangler deploy --config console/wrangler.jsonc`
+   - 無料プランのまま、Workerのスクリプト・関数・DB・課金用バインディングを追加しない。
+   - 公開URLは例：`https://atom-voice-console.<公開者のサブドメイン>.workers.dev`。本番URLは未確定。
+4. 共有コンソールURLを決めたら、利用者用の許可Originとして案内する（末尾の / やパスは不要）。同一のOriginを継続使用すると、設定やWeb Bluetoothの権限が保ちやすい。旧ChatGPT SitesからOriginが変わる場合、ブラウザ側で最初にBluetoothアクセスを再許可する必要があり得る。
+5. Cloudflareのビルド変数 `ATOM_REPO_URL` に `https://github.com/jorge0061/AtomVoice` を設定する。初回設定ガイドに利用者向けのDeploy to Cloudflareリンクを生成する。設定後、再ビルドする。
+6. 検証後、Git連携をproductionブランチに結ぶ。以後はソースの更新をpushすると共通コンソールを再配信できる。
+
+CLIによる公開は `npm install && npm run build && npx wrangler deploy --config console/wrangler.jsonc`（本当に配布する際だけ実行）。本準備では実アカウントへのデプロイを行っていない。
+
+## 2. 利用者の初回設定（共通コンソールの設定ガイドから）
+
+APIを使わない場合は不要。
+
+1. OpenAI Platformで自分のプロジェクトとAPIキーを作り、APIの請求設定を確認する。ChatGPTのサブスクリプションとは別。
+2. 自分のCloudflareアカウントを用意し、公開リポジトリの Deploy to Cloudflare ボタンから **API Worker** を作る。共通コンソール公開後に [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Fjorge0061%2FAtomVoice) を利用する。セットアップ時の入力欄またはデプロイ後のSettings → Variables and Secretsで以下を登録する。
+   - `OPENAI_API_KEY`: Secret。自分のOpenAI APIキー。
+   - `ATOM_ACCESS_CODE`: Secret。初回設定ガイドで生成したランダムな32文字のURL-safe接続コード。自分のパスワード管理等に保存する。OpenAI APIキーとは別物。
+   - `ATOM_ALLOWED_ORIGIN`: 共通コンソールの正確なHTTPS Origin。例示URLではなく公開先を入力する。
+   - `LOGIN_RATE`、`API_RATE`、`TOKEN_RATE` はルートのWrangler構成に含む。実際の展開後に3つが動くことを確認する。
+3. 共通コンソールを開いて、設定 → AI接続で自分の `https://…workers.dev` WorkerのURLと接続コードを入力。
+4. 接続済みになったら架空の文章で校閲を試す。「接続済み」はサーバーの認証・設定有無の確認であり、OpenAIの残高や全モデルの権限までは確認しない。
+5. 接続コード自体は保存されない。URLだけを端末に保存し、認証済みセッショントークンを当該ブラウザセッションに最長12時間保持する。再接続時にコードを入力する。
+
+CLIで個別APIを展開する場合はルートの `npx wrangler deploy`、それぞれ `npx wrangler secret put OPENAI_API_KEY` 等で設定する（実行前にコード・通信先をレビューする）。本番リポジトリやブラウザにAPIキーを入れない。
+
+## 3. 更新
+
+- コンソール：公開者がGitHubへ更新をpushして再配信。
+- 個人API：必要な場合だけ、利用者が自身のGitHubコピーを変更内容に同期してWorkerを再デプロイする。上流GitHubの更新は利用者のコピーに自動反映されない。互換性のない変更ではprotocol番号を変更し、更新を案内する。秘密設定は利用者側で管理し続ける。
+- 本体：署名・互換性・リリース手順を確認後、GitHub Releaseに署名済みのOTAファイルを置く。現状はiPhoneへファイルを保存し、設定 → Atom本体の更新から手動選択。自動で最新版を検索する機能は未実装。
+- `firmware/` はC124試験版のサニタイズ済みソース。個別PINの安全な配布・本番鍵の設定・新規ファームウェア実機検証が未完了であり、配布用バイナリは含まない。
+
+## 4. テストと次のステップ
+
+```sh
+npm test
+npm run build
+```
+
+テストはNodeの模擬API・模擬ブラウザ・模擬BLE、静的ビルドを用いる。実費の発生するOpenAIリクエストは送っていない。新しいCloudflareコンソール自体と個人Workerの実際のデプロイは未実施。Cloudflareのデプロイ、Bluefyでのマイク/BLE/リアルタイム通信/CSP、実API、無料枠、OTAとWindows IME OFFは架空データを用いて実機で確認する。
+
+本番の医療運用の可否は別途、医療機関の情報セキュリティ・委託先と契約・データ保護等の審査が必要。患者を特定できる情報を入れず、AI結果とPCの入力結果を人が照合する。詳しくは SECURITY.md。
+
+### 公式ドキュメント
+- https://developers.cloudflare.com/workers/static-assets/
+- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- https://developers.cloudflare.com/workers/ci-cd/builds/
+- https://developers.cloudflare.com/workers/platform/deploy-buttons/
+- https://developers.cloudflare.com/workers/configuration/secrets/
+- https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+- https://platform.openai.com/docs

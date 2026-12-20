@@ -1,0 +1,5 @@
+#pragma once
+// Prototype build only. Provision a unique random PIN per device. Never publish a real PIN.
+// Copy to PairingPin.h locally and replace this guard with:
+// constexpr uint32_t ATOM_PAIRING_PIN = /* per-device provisioned six-digit PIN */;
+#error "Provision a private per-device PIN before building"

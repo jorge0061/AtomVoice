@@ -1,0 +1,65 @@
+# 非公開配布準備・テスト結果
+
+検証日：2026年12月20日
+
+| 対象 | 状態 |
+|---|---|
+| 静的ビルド（共通コンソール・初回設定ガイド・音声診断） | 合格 |
+| 静的ホスティングと個別API Workerの構成分離 | 合格 |
+| GitHub URLが指定された際の設定ガイド用Cloudflareデプロイリンク生成 | 合格（例示URLで検証、現在はリンク未設定） |
+| 接続コード・署名付きセッション・有効期限・接続元の照合・コード変更による失効・Worker間の分離 | 合格（模擬環境） |
+| CORS、接続コードの誤入力、長期APIキーをブラウザから送信しないこと、リクエストサイズとレート制限の処理 | 合格（模擬環境） |
+| AI未接続状態、URLのみ永続化、ブラウザセッション保存、解除と期限切れ | 合格（模擬環境） |
+| 音声入力、校閲と紹介状生成、医学単位、要確認時の手動送信、無音停止、再送・BLE接続・OTA UI | 既存回帰テスト合格（模擬環境） |
+| ファームウェアのUSB/HID/BLEとOTAプロトコルのホスト用C++テスト | 合格 |
+| 実ブラウザの描画確認 | 未実施（この環境に動作するChromiumバイナリを確認できず） |
+| Cloudflareの実デプロイ、課金、モデル利用権限、通信速度、Bluefy、実機OTA、Windows IME OFF | 未実施 |
+| 公開用ファームウェアの個別ペアリング・本番署名鍵・自動OTAリリース検出 | 未実装 |
+
+実APIへのリクエストやCloudflareへのデプロイを行っていない。既存の個人用ChatGPT Sitesや実機ファームウェアに変更を加えていない。このテスト実行時点ではGitHubへの公開も行っていない。
+
+テスト実行ログ（JavaScript、模擬データのみ）：
+
+```text
+
+> test
+> node scripts/auth-test.mjs && node scripts/regression.mjs && node scripts/client-test.mjs
+
+Personal API: exact origin, CORS, authentication, expiry, cross-Worker isolation, code rotation, rate limits, body bounds, mock upstream, no key leak passed.
+Auth, server API contract, client JS and BLE protocol checks passed.
+Incremental append, prefix preservation, context, stale result, edits, composition, blank and stop checks passed.
+Numeric notation equivalence, true value changes, candidate retention and review state checks passed.
+AT2 multi-frame, completion-only history/clear, error preservation and history resend checks passed.
+CRLF/CR/LF preservation, consecutive linebreaks, tabs to spaces and whitespace-only rejection passed.
+Device metrics parsing, actual mode, and stale/mismatched report rejection passed.
+Fastest default, one-time migration, immediate manual send and history resend checks passed.
+Text send uses explicit manual proofreading only; edits restore raw output without scheduling API calls.
+Long documents: exact chunks, unique IDs, sequential acknowledgement, full completion, cancellation, partial failure and aggregate timing passed.
+Long document proof requests preserve boundaries within the per-call limit.
+Mobile layout structure, viewport adaptation and history resend location passed.
+iPhone keyboard focus layout: initial focus, 212px viewport, raw/corrected switch and keyboard dismissal passed.
+Windows decimal/hex and Mac Unicode capability, confirmed switching, failed acknowledgement blocks send, legacy fallback passed.
+Speech diagnostic: independent static page, API detection, cumulative result-index deduplication, continuous recognition, permission errors, content-free report passed.
+Realtime: out-of-order finals and commits, duplicate events, repeated speech, independent drafts, serialized HID, failure/stop/disconnect, no automatic retry and sentence segmentation passed.
+Whole-page startup, workflow switch, interim -> unique finalized bubble, and unsent handoff to summary passed.
+Hold-to-talk file endpoint: authenticated, configured origin, format/size checks and current transcription model passed.
+Hold-to-talk UI: no API during hold, release once, warm mic reuse, repeated clips, silence, cancellation, permission race, optional proof safety and mode switch passed.
+Plugin-derived medical proofreading, ordered final-only reviews, immediate ordered delivery, duplicate suppression, stop flush and ambiguity/cancel safeguards passed.
+Common real-time proofreading toggle persists across recording modes.
+Parallel hold pipeline: same-gesture warm start, overlapping upload/proof/HID, out-of-order completion, exactly-once ordered delivery, controls and background cancellation passed.
+Clean main UI and one-tap history resend without API, auto-send activation or overlapping duplicate sends passed.
+Bottom hold-to-talk placement, larger thumb target, continuous and summary layout restoration passed.
+Default live auto-send, disconnection safeguard, explicit OFF persistence and nominal-ending punctuation passed.
+Chat bubbles, conditional typing indicator, small accessible mode toggles, swipe-to-lock, tap-to-finish, normal release and cancel safety passed.
+Saved legacy preferences cannot trigger automatic text proofreading; manual tap, raw editing and independent voice options passed.
+Referral: explicit manual transfer allows warnings and preserves markers; automatic output remains guarded, stale results rejected.
+Text proofreading: unacknowledged numeric warnings remain visible and manual transmission works.
+Swipe-lock realtime: local prefix ordering, visible deltas, automatic sends while held, return to ordinary holds, and stop during negotiation checked.
+Locked realtime manual mode and background cancellation safety passed.
+Settings: globally available current recording selection, persistence, UI toggle synchronization, clear hardware availability and labels, no hidden stale input-mode settings.
+Idle shutdown: 10/20 second elapsed thresholds, voice reset, commit independence, final retention, no silent upload or reconnect, negotiation cancellation, saved and invalid defaults passed.
+Continuous startup cancellation closes microphone and prevents late API connection.
+Medical units: exact spoken example, rate/denominator normalization, idempotence, no inferred units, unchanged warning markers, unit mismatch safety and server fallback passed.
+OTA signed package format, build monotonicity, length, offset and status checks passed.
+Client: disconnected startup, HTTPS Worker restriction, rejection of API-key paste, token-only scoped requests, session restore/expiry, disconnect and no persistence of code passed.
+```

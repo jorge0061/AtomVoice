@@ -1,0 +1,6 @@
+# Provider API credential is set by each user in Cloudflare Secrets, never in the shared console.
+OPENAI_API_KEY=
+# Random, URL-safe 32+ character connection code (not the OpenAI key).
+ATOM_ACCESS_CODE=
+# Exact public frontend origin, e.g. https://atom-voice.YOUR-SUBDOMAIN.workers.dev (no path or trailing slash).
+ATOM_ALLOWED_ORIGIN=
