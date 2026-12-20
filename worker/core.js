@@ -327,7 +327,19 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <input class="api-input" id="apiServer" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://…workers.dev">
 <label class="setting-label" for="apiAccessCode">接続コード</label>
 <input class="api-input" id="apiAccessCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="専用サーバーの接続コード">
-<div class="row"><a href="setup.html" class="action">初回設定ガイド</a><button id="apiDisconnect" class="action" disabled>解除</button><button id="apiConnect" class="big">接続</button></div>
+<div class="row"><button id="apiGuideToggle" type="button" class="action" aria-expanded="false" aria-controls="apiGuide">初回設定ガイド</button><button id="apiDisconnect" class="action" disabled>解除</button><button id="apiConnect" class="big">接続</button></div>
+<div id="apiGuide" class="settings-subgroup" hidden>
+ <p>1. OpenAI PlatformでAPIキーを用意し、GitHubの配布手順から自分のCloudflareアカウントにAPI Workerを作成します。</p>
+ <p>2. Workerのランタイム変数とシークレットに以下を登録します。</p>
+ <p><strong>OPENAI_API_KEY</strong>（Secret）：OpenAI APIキー</p>
+ <p><strong>ATOM_ACCESS_CODE</strong>（Secret）：ランダムな接続コード</p>
+ <div class="row"><input id="guideCode" class="api-input" aria-label="生成された接続コード" readonly placeholder="接続コード"><button id="guideGenerate" class="action" type="button">生成</button><button id="guideCopyCode" class="action" type="button" disabled>コピー</button></div>
+ <p><strong>ATOM_ALLOWED_ORIGIN</strong>：このコンソールのURL（末尾の / なし）</p>
+ <div class="row"><input id="guideOrigin" class="api-input" aria-label="許可する接続元" readonly><button id="guideCopyOrigin" class="action" type="button">コピー</button></div>
+ <p>3. 上の専用サーバーURLと接続コードを入力して「接続」。コードは安全なパスワード管理に保存してください。</p>
+ <p class="setting-help">このガイドはページ移動せず表示されます。Cloudflareなど外部サイトの操作は別のブラウザで行うことを推奨します。</p>
+ <p id="guideNotice" class="setting-help" role="status"></p>
+</div>
 <p class="setting-help" id="apiConnectStatus" role="status">初回設定が必要です。</p>
 <p class="setting-help">OpenAI APIキーはここに入力しません。接続コードは保存せず、接続トークンのみ今回のブラウザセッション中に使用します。</p>
 </section>
@@ -435,7 +447,7 @@ function validDeviceRecord(r){
 function loadDeviceRegistry(){
  try {const v=JSON.parse(localStorage.getItem(DEVICE_REGISTRY_KEY)||'[]');return Array.isArray(v)?v.filter(validDeviceRecord).sort((a,b)=>b.last-a.last).slice(0,MAX_REGISTERED):[]}catch{return []}
 }
-let registeredDevices=loadDeviceRegistry(),knownDeviceObjects=new Map(),activeDeviceRecord=null;
+let registeredDevices=loadDeviceRegistry(),knownDeviceObjects=new Map(),failedCachedDeviceIds=new Set(),retryServiceOnlyIds=new Set(),activeDeviceRecord=null;
 function saveDeviceRegistry(){try{localStorage.setItem(DEVICE_REGISTRY_KEY,JSON.stringify(registeredDevices))}catch{}}
 function readDeviceIdentity(raw){
  const m=/^DEV\|([0-9A-F]{12})\|(AV[0-9A-F]{6})$/.exec(raw);
@@ -480,13 +492,13 @@ function renderDeviceList(){
   const sub=document.createElement('small');sub.textContent=(isActive?'接続中':r===registeredDevices[0]?'前回の接続先':'登録済み')+(r.uid?' · ID '+r.uid.slice(-6):' · 旧版・個体ID非対応');
   b.append(name,sub);b.onclick=()=>void chooseDevice(r);
   const remove=document.createElement('button');remove.className='device-remove';remove.type='button';remove.textContent='削除';remove.disabled=deviceBusy()||isActive;
-  remove.setAttribute('aria-label',deviceTitle(r)+' の登録を削除');remove.onclick=()=>{registeredDevices=registeredDevices.filter(x=>x!==r);knownDeviceObjects.delete(r.id);saveDeviceRegistry();renderDeviceList()};
+   remove.setAttribute('aria-label',deviceTitle(r)+' の登録を削除');remove.onclick=()=>{registeredDevices=registeredDevices.filter(x=>x!==r);knownDeviceObjects.delete(r.id);failedCachedDeviceIds.delete(r.id);retryServiceOnlyIds.delete(r.id);saveDeviceRegistry();renderDeviceList()};
   row.append(b,remove);list.appendChild(row)
  }
 }
 async function refreshKnownDevices(){
  if(typeof navigator.bluetooth?.getDevices!=='function')return;
- try{for(const d of await navigator.bluetooth.getDevices()){if(registeredDevices.some(r=>r.id===d.id))knownDeviceObjects.set(d.id,d)}}catch{}
+ try{for(const d of await navigator.bluetooth.getDevices()){if(!failedCachedDeviceIds.has(d.id)&&registeredDevices.some(r=>r.id===d.id))knownDeviceObjects.set(d.id,d)}}catch{}
 }
 function connectionStatus(s){$('deviceStatus').textContent=s}
 function displayDeviceConnection(r){
@@ -584,6 +596,18 @@ $('apiDisconnect').onclick=()=>{
  if(connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending())return;
  clearConnectionSession();pauseAuto('AI接続を解除しました');if(liveMode)liveStopAuto('');syncProofMode();update();
 };
+// Help stays within the settings dialog. A navigation would fire pagehide,
+// stop recording and disconnect the Bluetooth GATT session in this WebView.
+$('apiGuideToggle').onclick=()=>{
+ const show=$('apiGuide').hidden;$('apiGuide').hidden=!show;$('apiGuideToggle').setAttribute('aria-expanded',String(show));
+ if(show)$('guideOrigin').value=location.origin||'';
+};
+$('guideGenerate').onclick=()=>{
+ try{const bytes=crypto.getRandomValues(new Uint8Array(24));$('guideCode').value=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');$('guideCopyCode').disabled=false;$('guideNotice').textContent='コードを生成しました。Cloudflareに登録し、安全に保管してください。'}catch{$('guideNotice').textContent='HTTPS対応ブラウザで開いてください。'}
+};
+async function copyGuideValue(id){try{await navigator.clipboard.writeText($(id).value);$('guideNotice').textContent='コピーしました。'}catch{$(id).focus();$(id).select();$('guideNotice').textContent='選択したテキストをコピーしてください。'}}
+$('guideCopyCode').onclick=()=>copyGuideValue('guideCode');$('guideCopyOrigin').onclick=()=>copyGuideValue('guideOrigin');
+$('settings').addEventListener('close',()=>{$('guideCode').value='';$('guideCopyCode').disabled=true;$('guideNotice').textContent='';$('apiGuide').hidden=true;$('apiGuideToggle').setAttribute('aria-expanded','false')});
 
 const yen=()=>{const k='cost-'+(serverURL||'no-api')+'-'+new Date().toISOString().slice(0,7);let x=0;try{x=Number(localStorage.getItem(k)||0)||0}catch{}return [k,x]};
 function addCost(usd){const [k,x]=yen();try{localStorage.setItem(k,String(x+usd*150))}catch{}showCost()}
@@ -1755,25 +1779,29 @@ async function chooseDevice(expected=null){
  if(!navigator.bluetooth||typeof navigator.bluetooth.requestDevice!=='function'){connectionStatus('BluefyなどWeb Bluetooth対応ブラウザで開いてください');return}
  if(expected&&sameDeviceRecord(expected,activeDeviceRecord)&&device?.gatt?.connected)return;
  connectionStatus('');bleConnecting=true;update();
- let attempting=null;
+ let attempting=null,cached=null;
  try{
   // Select before disconnecting the current device; if the chooser is cancelled
   // the existing connection stays intact. Never connect to a different choice.
-  const cached=expected?knownDeviceObjects.get(expected.id):null;
-  const selected=cached||await navigator.bluetooth.requestDevice({filters:[expected?registeredFilter(expected):{services:[uuid(0)]}]});
+   cached=expected&&!failedCachedDeviceIds.has(expected.id)?knownDeviceObjects.get(expected.id):null;
+   const selected=cached||await navigator.bluetooth.requestDevice({filters:[expected&&!retryServiceOnlyIds.has(expected.id)?registeredFilter(expected):{services:[uuid(0)]}]});
   if(!selected?.gatt)throw Error('Bluetooth端末を取得できません');
   if(expected&&!expected.uid&&selected.id!==expected.id)throw Error('登録済みのAtomとは別の端末です');
-  if(expected&&expected.uid&&selected.id!==expected.id&&selected.name&&selected.name!==expected.name)throw Error('登録済みのAtomとは別の端末です');
+   // A verified full device ID is authoritative, even when iOS retains an
+   // old advertised name or reassigns its browser device ID after navigation.
   releaseDevice();
   attempting=selected;device=selected;selected.addEventListener('gattserverdisconnected',handleDeviceDisconnect);
   await connectAtomGatt(selected,expected);
   if(!selected.gatt.connected||!activeDeviceRecord)throw Error('Bluetooth接続が切れました');
-  $('devices').close();if(!activeDeviceRecord.uid)message('旧版：個体IDは確認できません。接続先PCを確認してください');
+   if(expected){failedCachedDeviceIds.delete(expected.id);retryServiceOnlyIds.delete(expected.id)}failedCachedDeviceIds.delete(selected.id);
+   $('devices').close();if(!activeDeviceRecord.uid)message('旧版：個体IDは確認できません。接続先PCを確認してください');
  }catch(e){
   // Cancelled chooser retains the existing connection. A failed GATT attempt
   // never leaves a writable characteristic belonging to an unverified target.
   if(attempting&&device===attempting)releaseDevice();
-  connectionStatus(e?.name==='NotFoundError'?'接続先が選択されませんでした':(e?.message||'接続できませんでした'));
+   if(cached&&expected){knownDeviceObjects.delete(expected.id);failedCachedDeviceIds.add(expected.id);retryServiceOnlyIds.add(expected.id);connectionStatus('保存済みのBluetooth接続を再取得します。もう一度同じAtomを選んでください。')}
+   else if(expected?.uid&&!attempting&&e?.name==='NotFoundError'&&!retryServiceOnlyIds.has(expected.id)){retryServiceOnlyIds.add(expected.id);connectionStatus('接続先が見つかりませんでした。もう一度選ぶと名称で絞らず検索します。個体IDは確認します。')}
+   else connectionStatus(e?.name==='NotFoundError'?'接続先が選択されませんでした':(e?.message||'接続できませんでした'));
  }finally{bleConnecting=false;update()}
 }
 $('ble').onclick=()=>{
@@ -2158,4 +2186,5 @@ $('copyReport').onclick=async()=>{try{await navigator.clipboard.writeText($('rep
 window.addEventListener('pagehide',()=>{if(speechRunning){stopRequested=true;finishSpeech('ページ終了')}if(micRunning)finishMic(micGeneration,'ページ終了')});
 render();
 </script></body></html>`;
+
 

@@ -923,12 +923,17 @@ function devApp({chosen,permitted,store=devStore}={}){
  let candidate=chosen;
  const bluetooth={async requestDevice(o){options.push(o);if(!candidate)throw new DOMException('cancel','NotFoundError');return candidate}};
  if(permitted)bluetooth.getDevices=async()=>permitted;
- const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
+ const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
  return {...a,nodes,options,select(d){candidate=d}}
 }
 const atomA=testAtom('browser-A','AV123456','AAAAAA123456'),atomB=testAtom('browser-B','AV123456','BBBBBB123456'),atomC=testAtom('browser-C','AtomC124',null);
 let da=devApp({chosen:atomA});
 da.nodes.get('ble').onclick();await da.chooseDevice();assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.nodes.get('bleLabel').textContent,'AV123456');assert(da.ready());
+// In-page guide must not replace the document or disconnect the device.
+assert(!html.match(/<a[^>]+href="setup\.html"/));
+da.nodes.get('apiGuide').hidden=true;da.nodes.get('apiGuideToggle').onclick();assert(!da.nodes.get('apiGuide').hidden);assert.equal(da.nodes.get('guideOrigin').value,'https://atom.test');
+da.nodes.get('guideGenerate').onclick();assert.match(da.nodes.get('guideCode').value,/^[A-Za-z0-9_-]{32}$/);assert(atomA.gatt.connected);assert.equal(da.connected().uid,'AAAAAA123456');
+da.nodes.get('apiGuideToggle').onclick();assert(da.nodes.get('apiGuide').hidden);assert(da.ready());
 da.nodes.get('ble').onclick();da.select(atomB);await da.chooseDevice();assert.equal(da.connected().uid,'BBBBBB123456');assert(!atomA.gatt.connected);assert.deepEqual(da.registered().map(r=>r.uid),['BBBBBB123456','AAAAAA123456']);
 da.releaseDevice();
 da=devApp({chosen:atomA});const oldB=da.registered()[0];const count=atomA.writes.length;
@@ -937,10 +942,16 @@ da.select(atomB);await da.chooseDevice(oldB);assert.equal(da.connected().uid,old
 da.select(null);await da.chooseDevice();assert.equal(da.connected().uid,oldB.uid);assert(atomB.gatt.connected); // chooser cancellation retains connection
 da.releaseDevice();
 da=devApp({permitted:[atomA,atomB]});await da.refreshKnownDevices();await da.chooseDevice(da.registered().find(r=>r.uid==='AAAAAA123456'));assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.options.length,0);
+da.releaseDevice();const stale=testAtom('browser-A','AV123456','AAAAAA123456');stale.gatt.connect=async()=>{throw new DOMException('stale','NetworkError')};
+da=devApp({chosen:atomA,permitted:[stale]});await da.refreshKnownDevices();const oldA=da.registered().find(r=>r.uid==='AAAAAA123456');await da.chooseDevice(oldA);assert.equal(da.connected(),null);assert.match(da.nodes.get('deviceStatus').textContent,/再取得/);assert.equal(da.options.length,0);
+await da.refreshKnownDevices();await da.chooseDevice(oldA);assert.equal(da.options.length,1);assert.equal(da.connected().uid,'AAAAAA123456');assert(da.ready());
 da.releaseDevice();da.select(atomC);await da.chooseDevice();assert.equal(da.connected().uid,null);
 assert.match(da.nodes.get('msg').textContent,/個体ID/);
 da.releaseDevice();da=devApp({chosen:atomB});const legacy=da.registered()[0],writes=atomB.writes.length;await da.chooseDevice(legacy);assert.equal(da.connected(),null);assert.equal(atomB.writes.length,writes);
 assert.throws(()=>da.readDeviceIdentity('DEV|AAAAAA123456|AV000000'));
 const cachedNew=testAtom('browser-cached','AtomC124','CCCCCC789ABC',true);da.select(cachedNew);await da.chooseDevice();assert.equal(da.connected().uid,'CCCCCC789ABC');assert.equal(da.nodes.get('bleLabel').textContent,'AV789ABC');assert(cachedNew.writes.includes('CFG|DEVICE'));
+da.releaseDevice();const renamed=testAtom('browser-renamed','AtomC124','CCCCCC789ABC',true);da=devApp();const renamedRecord=da.registered()[0];await da.chooseDevice(renamedRecord);assert.match(da.nodes.get('deviceStatus').textContent,/名称で絞らず/);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0'],name:'AV789ABC'}]);
+da.select(renamed);await da.chooseDevice(renamedRecord);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0']}]);assert.equal(da.connected().uid,'CCCCCC789ABC');assert(da.ready());
 assert(!JSON.stringify([...devData]).includes('PIN'));
 console.log('Multi-Atom: full-ID validation before writes, name collision, persistent most-recent order, cancellation, getDevices/fallback, legacy behavior and mismatch rejection passed.');
+
