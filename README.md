@@ -2,7 +2,9 @@
 
 スマートフォンからBluetooth経由でM5Stack ATOM S3 Liteへ文章を送信し、USBキーボードとしてPCへ入力するツールです。テキスト送信に加え、利用者自身のAPIで日本語音声認識、カルテ校閲、紹介状作成を利用できます。
 
-**現在はソースコード公開段階です。** 共通コンソールの公開URL・一般配布用ファームウェアは準備中。患者を特定できる情報による試験は行わないでください。
+**[Atom Voice を開く](https://atom-voice-console.mano-yutaro.workers.dev/)** ｜ [AI接続の初回設定ガイド](https://atom-voice-console.mano-yutaro.workers.dev/setup.html)
+
+共通コンソールを試験公開中です。一般配布用ファームウェアと個人APIの実機検証は準備中。患者を特定できる情報による試験は行わないでください。
 
 ライセンス：MIT（詳細は [LICENSE](LICENSE)）。
 
@@ -34,25 +36,25 @@
 1. このリポジトリ（https://github.com/jorge0061/AtomVoice）にソースコードを管理する。秘密ファイル・患者データ・個人試験用OTAは入れない。生成された静的アセットはビルド時に作成する。
 2. Node.js 22以降で `npm test`、`npm run build`。出力は `console/public/` の静的ファイルのみ。
 3. Cloudflare Workers & Pages → Create application → GitHubから同じリポジトリを接続。Worker名を `atom-voice-console` とし、プロジェクトのルートをリポジトリ最上位にする。
-   - Build command: `npm run build`
+   - Build command: `npm test && ATOM_REPO_URL=https://github.com/jorge0061/AtomVoice npm run build`
    - Deploy command: `npx wrangler deploy --config console/wrangler.jsonc`
    - 無料プランのまま、Workerのスクリプト・関数・DB・課金用バインディングを追加しない。
-   - 公開URLは例：`https://atom-voice-console.<公開者のサブドメイン>.workers.dev`。本番URLは未確定。
+   - 公開URL：`https://atom-voice-console.mano-yutaro.workers.dev`。本番 Worker URL を有効化済み。
 4. 共有コンソールURLを決めたら、利用者用の許可Originとして案内する（末尾の / やパスは不要）。同一のOriginを継続使用すると、設定やWeb Bluetoothの権限が保ちやすい。旧ChatGPT SitesからOriginが変わる場合、ブラウザ側で最初にBluetoothアクセスを再許可する必要があり得る。
-5. Cloudflareのビルド変数 `ATOM_REPO_URL` に `https://github.com/jorge0061/AtomVoice` を設定する。初回設定ガイドに利用者向けのDeploy to Cloudflareリンクを生成する。設定後、再ビルドする。
-6. 検証後、Git連携をproductionブランチに結ぶ。以後はソースの更新をpushすると共通コンソールを再配信できる。
+5. ビルドコマンドで `ATOM_REPO_URL` を指定し、初回設定ガイドに利用者向けのDeploy to Cloudflareリンクを生成する。
+6. Git連携のproductionブランチは `main`。以後はソースの更新をpushすると、テスト通過後に共通コンソールを再配信できる（初回ビルド・公開確認済み）。
 
-CLIによる公開は `npm install && npm run build && npx wrangler deploy --config console/wrangler.jsonc`（本当に配布する際だけ実行）。本準備では実アカウントへのデプロイを行っていない。
+CLIによる公開は `npm install && npm run build && npx wrangler deploy --config console/wrangler.jsonc`（必要な場合のみ実行）。
 
 ## 2. 利用者の初回設定（共通コンソールの設定ガイドから）
 
 APIを使わない場合は不要。
 
 1. OpenAI Platformで自分のプロジェクトとAPIキーを作り、APIの請求設定を確認する。ChatGPTのサブスクリプションとは別。
-2. 自分のCloudflareアカウントを用意し、公開リポジトリの Deploy to Cloudflare ボタンから **API Worker** を作る。共通コンソール公開後に [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Fjorge0061%2FAtomVoice) を利用する。セットアップ時の入力欄またはデプロイ後のSettings → Variables and Secretsで以下を登録する。
+2. 自分のCloudflareアカウントを用意し、公開リポジトリの Deploy to Cloudflare ボタンから **API Worker** を作る。[Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Fjorge0061%2FAtomVoice) を利用する。セットアップ時の入力欄またはデプロイ後のSettings → Variables and Secretsで以下を登録する。
    - `OPENAI_API_KEY`: Secret。自分のOpenAI APIキー。
    - `ATOM_ACCESS_CODE`: Secret。初回設定ガイドで生成したランダムな32文字のURL-safe接続コード。自分のパスワード管理等に保存する。OpenAI APIキーとは別物。
-   - `ATOM_ALLOWED_ORIGIN`: 共通コンソールの正確なHTTPS Origin。例示URLではなく公開先を入力する。
+   - `ATOM_ALLOWED_ORIGIN`: 共通コンソールの正確なHTTPS Origin。`https://atom-voice-console.mano-yutaro.workers.dev` を入力する。
    - `LOGIN_RATE`、`API_RATE`、`TOKEN_RATE` はルートのWrangler構成に含む。実際の展開後に3つが動くことを確認する。
 3. 共通コンソールを開いて、設定 → AI接続で自分の `https://…workers.dev` WorkerのURLと接続コードを入力。
 4. 接続済みになったら架空の文章で校閲を試す。「接続済み」はサーバーの認証・設定有無の確認であり、OpenAIの残高や全モデルの権限までは確認しない。
@@ -74,7 +76,7 @@ npm test
 npm run build
 ```
 
-テストはNodeの模擬API・模擬ブラウザ・模擬BLE、静的ビルドを用いる。実費の発生するOpenAIリクエストは送っていない。新しいCloudflareコンソール自体と個人Workerの実際のデプロイは未実施。Cloudflareのデプロイ、Bluefyでのマイク/BLE/リアルタイム通信/CSP、実API、無料枠、OTAとWindows IME OFFは架空データを用いて実機で確認する。
+テストはNodeの模擬API・模擬ブラウザ・模擬BLE、静的ビルドを用いる。実費の発生するOpenAIリクエストは送っていない。共通コンソールはCloudflareへデプロイ済みで、公開ページと初回設定ガイドの表示を確認した。個人Workerのデプロイ、Bluefyでのマイク/BLE/リアルタイム通信/CSP、実API、無料枠、OTAとWindows IME OFFは架空データを用いて実機で確認する。
 
 本番の医療運用の可否は別途、医療機関の情報セキュリティ・委託先と契約・データ保護等の審査が必要。患者を特定できる情報を入れず、AI結果とPCの入力結果を人が照合する。詳しくは SECURITY.md。
 
