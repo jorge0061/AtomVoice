@@ -63,3 +63,9 @@ Medical units: exact spoken example, rate/denominator normalization, idempotence
 OTA signed package format, build monotonicity, length, offset and status checks passed.
 Client: disconnected startup, HTTPS Worker restriction, rejection of API-key paste, token-only scoped requests, session restore/expiry, disconnect and no persistence of code passed.
 ```
+
+
+## OTA 1003・複数端末登録（追加試験）
+- Node模擬BLE：2台同時運用向けの登録一覧、前回端末先頭、接続名表示、同じ短い名前でも異なる完全IDを拒否、登録済みブラウザIDの照合、選択キャンセル、getDevices非対応時の選択、旧版およびiOSのGATTキャッシュを模擬したCFG|DEVICE取得。既存の音声・校閲・OTA UI回帰テストも合格。
+- C++ホスト：電源投入時の受付閉鎖、3秒長押しによる時間窓ポリシー、60秒で失効、既存ボンド・新規PIN認証の区別、期限外拒否、millis桁あふれ、固有BLE名のバイト順、短い名前の衝突時も完全IDが異なること。
+- ESP32-S3 Arduino 3.2.0向けの試験ビルド成功（プログラム約1.04 MB、OTAパーティション1.97 MBの52%）。試験鍵で署名したOTAファイルのサイズ・イメージハッシュ・ECDSA署名を検証済み。実機未検証：元のボンドでOTA更新・再接続、iOSプライベートアドレスの解決、新規ペアリング受付制限とPIN入力、2台同名/近接時の拒否、USB HIDのWindows/Mac入力、ロールバック。公開リポジトリには試験用PIN・署名秘密鍵・OTAバイナリを含めない。

@@ -30,7 +30,7 @@ int main(){
   assert(versionCommand((const uint8_t*)"CFG|VERSION",11));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIONX",12));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIO",10));
-  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1001"));
+  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1003"));
   // Explicit Windows IME OFF down/hold/up once, settle; no key in Mac mode.
   for(int mode=0;mode<=2;++mode){
     std::vector<unsigned> events;
@@ -126,3 +126,4 @@ int main(){
   for(int k=0;k<5000;k++){for(auto& c:noise){seed=seed*1664525u+1013904223u;c=seed>>24;}parse(noise,seed%sizeof(noise),f);}
   std::cout<<"ASCII, Japanese UTF-8, 300 chars, normalization, sequences, truncation, invalid input, AT1/AT2 separation and recent auto IDs speed 0–3, capability, mode button duration/status and newline normalization passed."<<std::endl;
 }
+

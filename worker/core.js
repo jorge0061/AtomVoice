@@ -274,8 +274,17 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 @keyframes live-rise{from{opacity:.2;transform:translateY(7px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.live-bubble,#liveDraft i{animation:none}.toggle-mark:after{transition:none}}
 
+#ble{max-width:45%;flex-shrink:1;min-width:0}#bleLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#ble svg{flex-shrink:0}
+#devices{width:min(94%,420px);max-height:85dvh;overflow:auto;padding:16px}
+#deviceList{display:grid;gap:8px;margin:12px 0}
+.device-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #dfe6e2;border-radius:12px}
+.device-select{display:flex;flex:1;min-width:0;align-items:flex-start;flex-direction:column;gap:2px;text-align:left;padding:4px 0}
+.device-select strong,.device-select small{overflow-wrap:anywhere;text-align:left}.device-select small{color:#65796e;font-size:12px}
+.device-remove{flex-shrink:0;padding:8px 2px;font-size:12px;color:#795142}.device-row.active{background:#e7f5ec;border-color:#b5d9c1}
+#newDevice,#disconnectDevice{width:100%;margin-top:8px;min-height:42px}
+#deviceStatus{min-height:20px;color:#80501d;font-size:13px;overflow-wrap:anywhere}
 .api-input{display:block;width:100%;border:1px solid #d2dcd7;border-radius:10px;background:#fff;padding:10px 12px;font:inherit;color:inherit;margin:5px 0 13px}</style></head><body>
-<main><div id="focusBar" class="row"><h2 id="focusTitle">文章を入力</h2><span id="keyboardWarning" role="status">数値・単位の確認が必要 · 完了して確認</span><button id="editDone">完了</button></div><header><h1><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-16v12m5-8v4"/></svg>Atom Voice</h1><button id="ble" class="link"><svg viewBox="0 0 24 24"><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg><span id="bleLabel">未接続</span></button><button id="pref" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h9m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></button></header>
+<main><div id="focusBar" class="row"><h2 id="focusTitle">文章を入力</h2><span id="keyboardWarning" role="status">数値・単位の確認が必要 · 完了して確認</span><button id="editDone">完了</button></div><header><h1><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-16v12m5-8v4"/></svg>Atom Voice</h1><button id="ble" class="link" aria-label="Bluetooth接続先を選択"><svg viewBox="0 0 24 24"><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg><span id="bleLabel">未接続</span></button><button id="pref" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h9m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></button></header>
 <nav class="workflow" aria-label="入力モード"><button id="workflowLive" aria-pressed="false">音声入力</button><button id="workflowSummary" aria-pressed="true">テキスト送信</button></nav>
 <section id="cloudRec" class="rec" hidden><div class="row" id="recordMeta"><span id="status" class="status">録音待機中</span><time id="time">00:00</time></div><canvas aria-hidden="true"></canvas>
 <button id="start" class="big"><svg id="recordMic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2m-7 9v3m-3 0h6"/></svg><svg id="holdStopIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span id="label">録音を開始</span><time id="holdTime" hidden>00:00</time><span id="holdGesture" hidden aria-hidden="true"><svg class="gesture-up" viewBox="0 0 16 10"><path d="m3 7 5-5 5 5"/></svg><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span></button></section>
@@ -301,6 +310,15 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <a id="blue" hidden>Bluefyで開く ↗</a>
 </main>
 <dialog id="history" aria-labelledby="historyTitle"><div class="row"><h2 id="historyTitle">送信履歴</h2><button id="clearHistory" class="action">全削除</button><button id="closeHistory" class="icon" aria-label="閉じる">✕</button></div><p class="mini">タップで再送</p><div id="historyList" class="history-list"></div></dialog>
+<dialog id="devices" aria-labelledby="deviceTitle">
+<div class="row"><h2 id="deviceTitle">Bluetooth接続先</h2><button id="closeDevices" class="icon" aria-label="閉じる">✕</button></div>
+<p class="setting-help" id="currentDevice">未接続</p>
+<div id="deviceList" aria-label="登録済みのAtom"></div>
+<button id="newDevice" class="big">新しいAtomを登録</button>
+<p class="setting-help">新規ペアリングは、対応ファームウェアの本体ボタンを3秒長押しし、オレンジ点滅中（最大60秒）に行います。登録済みのAtomへの再接続には不要です。旧版は本体の受付制限・個体IDに未対応です。</p>
+<button id="disconnectDevice" class="switch" hidden>接続を解除</button>
+<p id="deviceStatus" role="status"></p>
+</dialog>
 <dialog id="settings" aria-labelledby="settingsTitle">
 <div class="row settings-heading"><h2 id="settingsTitle">設定</h2><small>変更は自動保存</small><button class="icon" onclick="if(!otaBusy)this.closest('dialog').close()" aria-label="閉じる">✕</button></div>
 <section class="settings-group" aria-labelledby="apiConnectionTitle">
@@ -407,6 +425,82 @@ let metricChar=null,metricReadInFlight=null,metricTimer=null,metricToken=0,stopA
 let buttonEncodingSupported=false,macEncodingSupported=false,encodingChar=null,encodingReadInFlight=null,encodingWatchTimer=null,encodingWatchToken=0;
 let otaInfo=null,otaPackage=null,otaStatusChar=null,otaWriteChar=null,otaBusy=false,otaCommitted=false,otaCancel=false;
 let micOnly=false,level=0,proofCost=0;
+// Device registry contains only browser IDs, device identities and display names.
+// Pairing keys remain with the Bluetooth stack; never stored or uploaded here.
+const DEVICE_REGISTRY_KEY='atom-device-registry-v1', MAX_REGISTERED=24;
+function validDeviceRecord(r){
+ return !!r&&typeof r.id==='string'&&r.id.length>0&&r.id.length<=256&&typeof r.name==='string'&&r.name.length>0&&r.name.length<=80&&
+ (r.uid===null||typeof r.uid==='string'&&/^[0-9A-F]{12}$/.test(r.uid))&&Number.isFinite(r.last);
+}
+function loadDeviceRegistry(){
+ try {const v=JSON.parse(localStorage.getItem(DEVICE_REGISTRY_KEY)||'[]');return Array.isArray(v)?v.filter(validDeviceRecord).sort((a,b)=>b.last-a.last).slice(0,MAX_REGISTERED):[]}catch{return []}
+}
+let registeredDevices=loadDeviceRegistry(),knownDeviceObjects=new Map(),activeDeviceRecord=null;
+function saveDeviceRegistry(){try{localStorage.setItem(DEVICE_REGISTRY_KEY,JSON.stringify(registeredDevices))}catch{}}
+function readDeviceIdentity(raw){
+ const m=/^DEV\|([0-9A-F]{12})\|(AV[0-9A-F]{6})$/.exec(raw);
+ if(!m||m[2]!=='AV'+m[1].slice(-6))throw Error('本体の識別情報が不正です');
+ return {uid:m[1],name:m[2]};
+}
+function recordForDevice(selected,identity,expected=null){
+ const id=selected?.id;
+ if(typeof id!=='string'||!id||id.length>256)throw Error('Bluetooth端末IDを取得できません');
+ const observedName=typeof selected.name==='string'?selected.name.trim().slice(0,80):'';
+ if(expected){
+  if(expected.uid){if(!identity||identity.uid!==expected.uid)throw Error('登録済みのAtomと個体IDが一致しません')}
+  else if(expected.id!==id)throw Error('登録済みのAtomとBluetooth端末IDが一致しません');
+ }
+ return {id,uid:identity?.uid||null,name:identity?.name||observedName||'Atom（名称不明）',last:Date.now()};
+}
+function rememberDevice(r){
+ // A newly identified firmware may upgrade the registration of the same browser
+ // device after OTA. Never merge two different verified physical identities.
+ registeredDevices=[r,...registeredDevices.filter(x=>r.uid&&x.uid?r.uid!==x.uid:x.id!==r.id)].slice(0,MAX_REGISTERED);saveDeviceRegistry();
+}
+function sameDeviceRecord(a,b){return !!a&&!!b&&(a.uid&&b.uid?a.uid===b.uid:a.id===b.id)}
+function registeredFilter(r){
+ // Some iOS Web Bluetooth implementations do not expose getDevices(). Keep
+ // the service filter and exact known name where available; verify identity
+ // on the encrypted GATT read before configuring or enabling transmission.
+ return r.name&&r.name!=='Atom（名称不明）'?{services:[uuid(0)],name:r.name}:{services:[uuid(0)]};
+}
+function deviceTitle(r){return r?.uid?'ATOM S3 Lite · '+r.name:r?.name||'Atom'}
+function deviceBusy(){return starting||recording||finishing||writing||speedBusy||otaBusy||bleConnecting||pending>0||scheduler.busy||liveWorkPending()}
+function renderDeviceList(){
+ const list=$('deviceList');
+ list.replaceChildren();
+ const connected=!!device?.gatt?.connected&&!!activeDeviceRecord;
+ $('currentDevice').textContent=connected?'接続中：'+deviceTitle(activeDeviceRecord):'未接続';
+ $('disconnectDevice').hidden=!connected;$('disconnectDevice').disabled=deviceBusy();$('newDevice').disabled=deviceBusy();$('closeDevices').disabled=bleConnecting;
+ if(!registeredDevices.length){const p=document.createElement('p');p.className='setting-help';p.textContent='登録済みのAtomはありません。';list.appendChild(p)}
+ for (const r of registeredDevices){
+  const row=document.createElement('div');row.className='device-row';const isActive=connected&&sameDeviceRecord(r,activeDeviceRecord);row.classList.toggle('active',isActive);
+  const b=document.createElement('button');b.className='device-select';b.type='button';b.disabled=deviceBusy()||isActive;
+  const name=document.createElement('strong');name.textContent=deviceTitle(r);
+  const sub=document.createElement('small');sub.textContent=(isActive?'接続中':r===registeredDevices[0]?'前回の接続先':'登録済み')+(r.uid?' · ID '+r.uid.slice(-6):' · 旧版・個体ID非対応');
+  b.append(name,sub);b.onclick=()=>void chooseDevice(r);
+  const remove=document.createElement('button');remove.className='device-remove';remove.type='button';remove.textContent='削除';remove.disabled=deviceBusy()||isActive;
+  remove.setAttribute('aria-label',deviceTitle(r)+' の登録を削除');remove.onclick=()=>{registeredDevices=registeredDevices.filter(x=>x!==r);knownDeviceObjects.delete(r.id);saveDeviceRegistry();renderDeviceList()};
+  row.append(b,remove);list.appendChild(row)
+ }
+}
+async function refreshKnownDevices(){
+ if(typeof navigator.bluetooth?.getDevices!=='function')return;
+ try{for(const d of await navigator.bluetooth.getDevices()){if(registeredDevices.some(r=>r.id===d.id))knownDeviceObjects.set(d.id,d)}}catch{}
+}
+function connectionStatus(s){$('deviceStatus').textContent=s}
+function displayDeviceConnection(r){
+ $('bleLabel').textContent=r?r.name:'未接続';$('ble').classList.toggle('on',!!r);
+ $('ble').setAttribute('aria-label',r?'Bluetooth接続中：'+deviceTitle(r)+'。接続先を選択':'Bluetooth未接続。接続先を選択');
+ $('ble').title=r?deviceTitle(r):'Bluetooth接続先を選択';
+}
+function handleDeviceDisconnect(e){if(e.target===device)bleDown()}
+function releaseDevice(){
+ const d=device;device=null;activeDeviceRecord=null;
+ if(d){d.removeEventListener?.('gattserverdisconnected',handleDeviceDisconnect);try{if(d.gatt?.connected)d.gatt.disconnect()}catch{}}
+ bleDown()
+}
+
 // Public frontend: a provider key is never accepted, stored, or used here.
 const CONNECTION_URL_KEY='atom-personal-server-v1',CONNECTION_SESSION_KEY='atom-personal-session-v1';
 const SESSION_MAX_SECONDS=12*60*60;
@@ -580,7 +674,8 @@ function update(){
  if(native)$('diff').hidden=true;
  $('pref').disabled=starting||recording||finishing||writing||pending>0||scheduler.busy||liveWorkPending();
  $('save').disabled=otaBusy;
- $('ble').disabled=otaBusy||bleConnecting;
+ $('ble').disabled=deviceBusy();
+ if($('devices').open)renderDeviceList();
  if(otaBusy){
   for(const id of ['start','send','proof','referral','speed','encoding','autoSend','ble','workflowLive','workflowSummary','save'])$(id).disabled=true;
  }
@@ -1527,7 +1622,7 @@ function watchManual(baseline,total){
  }
  metricTimer=setTimeout(poll,350);
 }
-function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');$('bleLabel').textContent='未接続';$('ble').classList.remove('on');$('hint').textContent='';update()}
+function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
 async function detectCaps(){
  lineSupported=false;hexSupported=false;buttonEncodingSupported=false;macEncodingSupported=false;encodingReady=false;
  if(!shortRx||!shortAck)return;
@@ -1617,30 +1712,78 @@ async function applySpeed(v,quiet=false,remember=true){
  finally{speedBusy=false;update()}
 }
 $('speed').onchange=async()=>{if(!await applySpeed(Number($('speed').value)))$('speed').value=String(settings.speed)};
-async function connectAtomGatt(selected){
+async function connectAtomGatt(selected,expected=null,allowOtaRollback=false){
   const server=await selected.gatt.connect(),svc=await server.getPrimaryService(uuid(0));
-  ack=await svc.getCharacteristic(uuid(2));rx=await svc.getCharacteristic(uuid(1));
+  // New firmware exposes a stable eFuse identity on an encrypted MITM-only
+  // characteristic. Legacy firmware remains usable by browser device ID only.
+  let identityChar=null,identity=null;
+  try{identityChar=await svc.getCharacteristic(uuid(9))}catch(e){if(e?.name!=='NotFoundError'&&e?.name!=='NotSupportedError')throw e}
+  // Legacy ACK read also forces authenticated GATT before registering a device.
+  const nextAck=await svc.getCharacteristic(uuid(2)),before=await nextAck.readValue();
+  if(identityChar)identity=readDeviceIdentity(await readString(identityChar));
+  else {
+   // iOS may cache the old ATT table after an OTA. Query the stable existing
+   // command characteristics, not a new service or a new OS bond.
+   let version='',qAck,qRx;
+   if(!before.byteLength||before.getUint8(0)!==3){
+    try{qAck=await svc.getCharacteristic(uuid(4));qRx=await svc.getCharacteristic(uuid(3));await writeString(qRx,'CFG|VERSION');version=await readString(qAck)}catch{}
+   }
+   const match=/^VER\|C124\|OTA(\d+)$/.exec(version);
+   const isNew=match&&Number(match[1])>=1003;
+   if(isNew){
+    await writeString(qRx,'CFG|DEVICE');
+    identity=readDeviceIdentity(await readString(qAck));
+   }else if(!(allowOtaRollback&&selected.id===expected?.id)&&(expected?.uid||/^AV[0-9A-F]{6}$/.test(selected.name||'')))throw Error('本体の個体IDを確認できません。Bluetoothを再接続してください');
+  }
+  const resolved=recordForDevice(selected,identity,allowOtaRollback&&!identity&&expected?.uid?{...expected,uid:null}:expected);
+  // Do not discard the verified identity if a rollback temporarily uses old firmware.
+  const saved=allowOtaRollback&&!identity&&expected?.uid?{...expected,last:Date.now()}:resolved;
+  if(!selected.gatt.connected||device!==selected)throw Error('Bluetooth接続が切れました');
+  ack=nextAck;rx=await svc.getCharacteristic(uuid(1));
+  activeDeviceRecord=resolved;rememberDevice(saved);knownDeviceObjects.set(selected.id,selected);
   try{shortAck=await svc.getCharacteristic(uuid(4));shortRx=await svc.getCharacteristic(uuid(3))}catch{shortRx=shortAck=null}
   try{metricChar=await svc.getCharacteristic(uuid(5))}catch{metricChar=null}
   try{encodingChar=await svc.getCharacteristic(uuid(6))}catch{encodingChar=null}
   try{otaStatusChar=await svc.getCharacteristic(uuid(7));otaWriteChar=await svc.getCharacteristic(uuid(8))}catch{otaStatusChar=otaWriteChar=null}
   $('measure').hidden=!!metricChar;$('measure').textContent=metricChar?'':'速度計測には本体の更新が必要です';
-  $('bleLabel').textContent='接続済み';$('ble').classList.add('on');$('hint').textContent='';message('');update();
+  displayDeviceConnection(activeDeviceRecord);$('hint').textContent='';message('');update();
   if(shortRx&&shortAck){await detectCaps();const wanted=Number(settings.speed),fallback=wanted===3&&!lineSupported;const ok=await applySpeed(fallback?2:wanted,true,!fallback);if(fallback&&ok)message('最速には本体の更新が必要です（高速で接続）');if(buttonEncodingSupported){await syncDeviceEncoding()}else if(hexSupported){await applyEncoding(settings.encoding,true)}else if(!lineSupported){message('本体の入力方式を確認できません。再接続または本体の更新をしてください')}}else message('直接入力には対応ファームウェアが必要です')
   await refreshOta();
 }
-$('ble').onclick=async()=>{
- if(liveMode&&(starting||recording||finishing||writing||liveWorkPending()))return;
- if(!navigator.bluetooth){message('Bluefyで開いてください');return}
- if(writing||speedBusy||otaBusy)return;
- if(device?.gatt.connected){device.gatt.disconnect();bleDown();return}
- $('ble').disabled=true;bleConnecting=true;update();
+async function chooseDevice(expected=null){
+ if(deviceBusy())return;
+ if(!navigator.bluetooth||typeof navigator.bluetooth.requestDevice!=='function'){connectionStatus('BluefyなどWeb Bluetooth対応ブラウザで開いてください');return}
+ if(expected&&sameDeviceRecord(expected,activeDeviceRecord)&&device?.gatt?.connected)return;
+ connectionStatus('');bleConnecting=true;update();
+ let attempting=null;
  try{
-  device=await navigator.bluetooth.requestDevice({filters:[{services:[uuid(0)]}]});
-  device.addEventListener('gattserverdisconnected',bleDown);
-  await connectAtomGatt(device);
- }catch(e){bleDown();message('接続できませんでした')}finally{bleConnecting=false;$('ble').disabled=false;update()}
+  // Select before disconnecting the current device; if the chooser is cancelled
+  // the existing connection stays intact. Never connect to a different choice.
+  const cached=expected?knownDeviceObjects.get(expected.id):null;
+  const selected=cached||await navigator.bluetooth.requestDevice({filters:[expected?registeredFilter(expected):{services:[uuid(0)]}]});
+  if(!selected?.gatt)throw Error('Bluetooth端末を取得できません');
+  if(expected&&!expected.uid&&selected.id!==expected.id)throw Error('登録済みのAtomとは別の端末です');
+  if(expected&&expected.uid&&selected.id!==expected.id&&selected.name&&selected.name!==expected.name)throw Error('登録済みのAtomとは別の端末です');
+  releaseDevice();
+  attempting=selected;device=selected;selected.addEventListener('gattserverdisconnected',handleDeviceDisconnect);
+  await connectAtomGatt(selected,expected);
+  if(!selected.gatt.connected||!activeDeviceRecord)throw Error('Bluetooth接続が切れました');
+  $('devices').close();if(!activeDeviceRecord.uid)message('旧版：個体IDは確認できません。接続先PCを確認してください');
+ }catch(e){
+  // Cancelled chooser retains the existing connection. A failed GATT attempt
+  // never leaves a writable characteristic belonging to an unverified target.
+  if(attempting&&device===attempting)releaseDevice();
+  connectionStatus(e?.name==='NotFoundError'?'接続先が選択されませんでした':(e?.message||'接続できませんでした'));
+ }finally{bleConnecting=false;update()}
+}
+$('ble').onclick=()=>{
+ if(deviceBusy())return;
+ connectionStatus('');renderDeviceList();$('devices').showModal();void refreshKnownDevices()
 };
+$('closeDevices').onclick=()=>{if(!bleConnecting)$('devices').close()};
+$('devices').addEventListener('cancel',e=>{if(bleConnecting)e.preventDefault()});
+$('disconnectDevice').onclick=()=>{if(!deviceBusy()){releaseDevice();connectionStatus('接続を解除しました');renderDeviceList()}};
+$('newDevice').onclick=()=>void chooseDevice();
 // Firmware transfer is a local, explicit operation; the file never leaves the phone for the site.
 function parseOtaPackage(bytes,current){
  if(!(bytes instanceof Uint8Array)||bytes.length<62||new TextDecoder().decode(bytes.slice(0,8))!=='ATOMC124')throw Error('AtomS3 Lite C124用の更新ファイルではありません');
@@ -1689,16 +1832,17 @@ $('otaFile').onchange=async()=>{
  renderOta();
 };
 async function otaReconnect(selected,target){
+ const expected=activeDeviceRecord||registeredDevices.find(r=>r.id===selected.id)||null;
  // Reuse the same permission/device object without deleting the OS bond.
  for(let i=0;i<8;i++){
   await sleep(i?1500:3500);
   try{
    if(selected.gatt.connected)selected.gatt.disconnect();await sleep(200);
-   device=selected;bleConnecting=true;update();
-   await connectAtomGatt(selected);
+   device=selected;selected.removeEventListener?.('gattserverdisconnected',handleDeviceDisconnect);selected.addEventListener('gattserverdisconnected',handleDeviceDisconnect);bleConnecting=true;update();
+   await connectAtomGatt(selected,expected,target===-1);
    if(otaInfo?.build===target){otaNote(otaInfo.pending?'更新済み。メモ帳で入力を試してから「動作確認済み」を押してください。':'更新版で再接続しました。メモ帳で入力を確認してください。');return true}
    if(otaInfo){otaNote(target===-1?'旧版に復帰しました（OTA '+otaInfo.build+'）。':'現在のバージョンは OTA '+otaInfo.build+' です。更新を確認できませんでした。');return target===-1}
-  }catch{bleDown()}
+  }catch{releaseDevice()}
   finally{bleConnecting=false;update()}
  }
  otaNote('自動再接続できませんでした。ペアリングは削除せず、まず通常のBluetooth接続から再接続を試してください。');
@@ -2014,3 +2158,4 @@ $('copyReport').onclick=async()=>{try{await navigator.clipboard.writeText($('rep
 window.addEventListener('pagehide',()=>{if(speechRunning){stopRequested=true;finishSpeech('ページ終了')}if(micRunning)finishMic(micGeneration,'ページ終了')});
 render();
 </script></body></html>`;
+

@@ -9,9 +9,15 @@
 #include "ShortcutProtocol.h"
 #include "PairingPin.h"
 #include "OtaUpdate.h"
-#define ADV_NAME "AtomC124"
+#include "PairingGate.h"
+#include <esp_gap_ble_api.h>
+#include <mbedtls/aes.h>
+#include <memory>
+#include <new>
+char advName[9]={},deviceUid[13]={};
+atpair::Gate pairing;
 // Legacy BLE advertising: flags (3) + 128-bit service (18) + complete name (10) = 31 bytes.
-static_assert(3+18+2+sizeof(ADV_NAME)-1<=31, "BLE advertisement exceeds 31 bytes");
+static_assert(3+18+2+sizeof(advName)-1<=31, "BLE advertisement exceeds 31 bytes");
 #define SERVICE "d4871310-9635-46b5-a117-a516ecaf2900"
 #define RX_UUID   "d4871310-9635-46b5-a117-a516ecaf2901"
 #define ACK     "d4871310-9635-46b5-a117-a516ecaf2902"
@@ -21,6 +27,7 @@ static_assert(3+18+2+sizeof(ADV_NAME)-1<=31, "BLE advertisement exceeds 31 bytes
 #define ENCODING_STATE "d4871310-9635-46b5-a117-a516ecaf2906"
 #define OTA_STATUS "d4871310-9635-46b5-a117-a516ecaf2907"
 #define OTA_WRITE "d4871310-9635-46b5-a117-a516ecaf2908"
+#define DEVICE_ID "d4871310-9635-46b5-a117-a516ecaf2909"
 // Defer Arduino's early OTA approval: confirm only after reconnection/testing.
 extern "C" bool verifyRollbackLater(){return true;}
 USBHIDKeyboard kb;
@@ -104,6 +111,14 @@ class ShortcutReceiver : public BLECharacteristicCallbacks {
       if(authOk&&connected&&!lost&&state==0)shortAck->setValue(at1::FIRMWARE_VERSION);
       c->setValue("");xSemaphoreGive(guard);return;
     }
+    // Same-service identity query for iOS GATT caches predating DEVICE_ID.
+    // It never types or changes configuration.
+    if(c->getLength()==10&&!memcmp(c->getData(),"CFG|DEVICE",10)){
+      if(authOk&&connected&&!lost&&state==0){
+        char idValue[32];snprintf(idValue,sizeof idValue,"DEV|%s|%s",deviceUid,advName);shortAck->setValue(idValue);
+      }
+      c->setValue("");xSemaphoreGive(guard);return;
+    }
     if(at1::capsCommand(c->getData(),c->getLength())){
       if(authOk&&connected&&!lost&&state==0)shortAck->setValue("CAPS|LF|4|ENC3|BTN");
       c->setValue("");xSemaphoreGive(guard);return;
@@ -167,19 +182,69 @@ class OtaReceiver : public BLECharacteristicCallbacks {
     c->setValue("");xSemaphoreGive(guard);
   }
 };
+// Read the pre-existing bond database BEFORE security negotiation begins.
+// iOS may use a resolvable private address, so also resolve it with the
+// peer's stored IRK (Bluetooth ah function). Address resolution is only a
+// routing/admission hint; existing MITM-protected link keys remain mandatory.
+esp_bd_addr_t peerAddress{};
+bool resolvesRpa(const uint8_t *address,const uint8_t *irk){
+  if((address[0]&0xC0)!=0x40)return false;
+  uint8_t key[16],in[16]={},out[16]={};
+  // Bluedroid stores the SMP IRK least-significant octet first; mbedTLS
+  // expects the AES key in conventional (most-significant-first) order.
+  for(int i=0;i<16;i++)key[i]=irk[15-i];
+  memcpy(in+13,address,3);
+  mbedtls_aes_context ctx;mbedtls_aes_init(&ctx);
+  int rc=mbedtls_aes_setkey_enc(&ctx,key,128);
+  if(!rc)rc=mbedtls_aes_crypt_ecb(&ctx,MBEDTLS_AES_ENCRYPT,in,out);
+  mbedtls_aes_free(&ctx);
+  return !rc&&!memcmp(out+13,address+3,3);
+}
+bool knownBond(const uint8_t *address){
+  int count=esp_ble_get_bond_device_num();
+  if(count<=0||count>32)return false;
+  std::unique_ptr<esp_ble_bond_dev_t[]> list(new(std::nothrow) esp_ble_bond_dev_t[count]{});
+  if(!list||esp_ble_get_bond_device_list(&count,list.get())!=ESP_OK)return false;
+  for(int i=0;i<count;i++){
+    const auto &b=list[i];
+    if(!memcmp(address,b.bd_addr,6))return true;
+    if((b.bond_key.key_mask&ESP_LE_KEY_PID)&&
+       (!memcmp(address,b.bond_key.pid_key.static_addr,6)||resolvesRpa(address,b.bond_key.pid_key.irk)))return true;
+  }
+  return false;
+}
+void rejectPeer(){
+  authOk=false;
+  if(connected)esp_ble_gap_disconnect(peerAddress);
+}
 class Link : public BLEServerCallbacks {
-  void onConnect(BLEServer*,esp_ble_gatts_cb_param_t*) override {authOk=false;connected=true;}
+  void onConnect(BLEServer*,esp_ble_gatts_cb_param_t* p) override {
+    authOk=false;
+    memcpy(peerAddress,p->connect.remote_bda,6);connected=true;
+    if(!pairing.begin(knownBond(peerAddress),millis()))rejectPeer();
+  }
   void onDisconnect(BLEServer*) override {authOk=false;connected=false;lost=true;}
 };
 class Security : public BLESecurityCallbacks {
-  uint32_t onPassKeyRequest() override { return ATOM_PAIRING_PIN; }
-  void onPassKeyNotify(uint32_t) override {}
-  bool onSecurityRequest() override { return true; }
-  bool onConfirmPIN(uint32_t) override { return false; } // display-only passkey, no silent numeric confirmation
+  uint32_t onPassKeyRequest() override {
+    if(!pairing.newPairing(millis())){rejectPeer();return UINT32_MAX;}
+    return ATOM_PAIRING_PIN;
+  }
+  void onPassKeyNotify(uint32_t) override {if(!pairing.newPairing(millis()))rejectPeer();}
+  bool onSecurityRequest() override {return connected&&pairing.security(millis());}
+  bool onConfirmPIN(uint32_t) override {return false;} // passkey-only, never silently confirm
   void onAuthenticationComplete(esp_ble_auth_cmpl_t e) override {
-    // Enforce secure-connections/MITM at GATT attributes as well as auth callback.
-    authOk=e.success && (e.auth_mode & ESP_LE_AUTH_REQ_MITM) && (e.auth_mode & ESP_LE_AUTH_REQ_SC_ONLY);
-    if(!authOk)esp_ble_gap_disconnect(e.bd_addr);
+    const bool secure=e.success&&(e.auth_mode&ESP_LE_AUTH_REQ_MITM)&&(e.auth_mode&ESP_LE_AUTH_REQ_SC_ONLY);
+    const bool needsWindow=pairing.needsWindow();
+    authOk=connected&&pairing.authenticated(secure,millis());
+    if(authOk){
+      if(needsWindow)pairing.accept(); // one new bond per physical activation
+    }else{
+      // Do not delete the user's existing bond after a failed reconnect.
+      // If the stack wrote an unauthorized *new* bond, remove only that peer.
+      if(e.success&&!pairing.known.load())esp_ble_remove_bond_device(e.bd_addr);
+      esp_ble_gap_disconnect(e.bd_addr);
+    }
   }
 };
 void setup(){
@@ -190,7 +255,8 @@ void setup(){
     encodingMode=(saved>=0&&saved<=2)?saved:0;
   }
   kb.begin();USB.begin();
-  BLEDevice::init(ADV_NAME);BLEDevice::setMTU(517);
+  atpair::identityFromEspMac(ESP.getEfuseMac(),deviceUid,advName);
+  BLEDevice::init(advName);BLEDevice::setMTU(517);
   BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
   BLEDevice::setSecurityCallbacks(new Security());
   auto security=new BLESecurity();
@@ -219,6 +285,9 @@ void setup(){
   otaStatus->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
   auto otaWrite=svc->createCharacteristic(OTA_WRITE,BLECharacteristic::PROPERTY_WRITE);
   otaWrite->setAccessPermissions(ESP_GATT_PERM_WRITE_ENC_MITM);otaWrite->setCallbacks(new OtaReceiver());
+  auto identity=svc->createCharacteristic(DEVICE_ID,BLECharacteristic::PROPERTY_READ);
+  identity->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  char idValue[32];snprintf(idValue,sizeof idValue,"DEV|%s|%s",deviceUid,advName);identity->setValue(idValue);
   ota.setupStatus(millis());publishOta();
   resetText();svc->start();auto adv=BLEDevice::getAdvertising();
   // Put the complete local name directly in the primary advertisement, not just
@@ -226,10 +295,10 @@ void setup(){
   // Retain the service UUID in the same packet for Bluefy's service filter.
   BLEAdvertisementData primary;
   primary.setFlags(ESP_BLE_ADV_FLAG_GEN_DISC|ESP_BLE_ADV_FLAG_BREDR_NOT_SPT);
-  primary.setName(ADV_NAME);
+  primary.setName(advName);
   primary.setCompleteServices(BLEUUID(SERVICE));
   BLEAdvertisementData response;
-  response.setName(ADV_NAME);
+  response.setName(advName);
   adv->setScanResponse(true);
   adv->setAdvertisementData(primary);
   adv->setScanResponseData(response);
@@ -301,6 +370,11 @@ void loop(){
   static int last=-1,lastEncoding=-1;static bool armed=false;
   xSemaphoreTake(guard,portMAX_DELAY);
   if(lost.exchange(false)){if(source!=SHORTCUT)resetText();BLEDevice::startAdvertising();}
+  // Expire the pairing window even if a central has connected but not authenticated.
+  if(pairing.opened.load()&&!pairing.open(millis())){
+    pairing.close();if(connected&&!authOk&&pairing.needsWindow())rejectPeer();
+    last=-1;
+  }
   const bool wasOta=ota.active();
   ota.poll(millis(),!digitalRead(BTN),authOk&&connected&&!lost);
   publishOta();
@@ -312,6 +386,8 @@ void loop(){
   if((state==1||state==2)&&millis()-since>30000)resetText();
   int s=state;
   if(s==0&&lastEncoding!=encodingMode.load()){idleLed();lastEncoding=encodingMode.load();}
+  // A slow amber blink is exclusively the new-pairing window indicator.
+  if(s==0&&pairing.open(millis())){if((millis()/400)%2)rgbLedWrite(LED,28,12,0);else rgbLedWrite(LED,0,0,0);}
   if(s!=last){
     if(s==0)idleLed();else if(s==1)rgbLedWrite(LED,28,9,0);else rgbLedWrite(LED,0,19,24);
     last=s;armed=false;
@@ -322,12 +398,16 @@ void loop(){
     xSemaphoreGive(guard);
     uint32_t t=millis();
     while(!digitalRead(BTN)){
-      if(millis()-t>900) rgbLedWrite(LED,20,20,20);
+      if(millis()-t>=atpair::HOLD_MS&&!connected)rgbLedWrite(LED,28,12,0);
+      else if(millis()-t>900)rgbLedWrite(LED,20,20,20);
       delay(10);
     }
     uint32_t dt=millis()-t;
     xSemaphoreTake(guard,portMAX_DELAY);
     if(at1::shortModePress(dt))setEncoding((encodingMode.load()+1)%3);
+    // Only a physical idle/disconnected long press opens the window. OTA's
+    // one-second confirmation and ordinary short-press mode switch stay intact.
+    else if(dt>=atpair::HOLD_MS&&!connected)pairing.start(millis());
     // Preserve the most recent transfer ACK. A mode change is not a transfer.
     state=0;xSemaphoreGive(guard);
     idleLed();last=-1;delay(100);return;
@@ -375,3 +455,4 @@ void loop(){
   }
   delay(10);
 }
+

@@ -892,3 +892,55 @@ assert.deepEqual([...otaParser.otaDataFrame(Uint8Array.of(10,20,30,40),2,2)],[2,
 assert.deepEqual(otaParser.otaStatusParse('V|1002|PENDING'),{build:1002,pending:true});assert.deepEqual(otaParser.otaStatusParse('V|1001|OK'),{build:1001,pending:false});assert.equal(otaParser.otaStatusParse('ERR|SIGNATURE'),null);
 assert.match(html,/Atom本体の更新/);assert.match(html,/type="file" accept=".atomota"/);
 console.log('OTA signed package format, build monotonicity, length, offset and status checks passed.');
+
+
+// Registered Atom management: verified full identity before any configuration
+// writes, including duplicate advertised names and browser fallback without getDevices().
+const devData=new Map();
+const devStore={getItem:k=>devData.get(k)||null,setItem:(k,v)=>devData.set(k,v),removeItem:k=>devData.delete(k)};
+const uuidBase='d4871310-9635-46b5-a117-a516ecaf290';
+const textValue=str=>{const a=new TextEncoder().encode(str);return new DataView(a.buffer)};
+function testAtom(id,name,uid,cacheOld=false){
+ const listeners=new Map(),writes=[];
+ let ack='IDLE';
+ const d={id,name,writes,addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:(k,f)=>{if(listeners.get(k)===f)listeners.delete(k)}};
+ const chr={
+  1:{async writeValueWithResponse(v){writes.push(v)}},
+  2:{async readValue(){return new DataView(Uint8Array.of(0).buffer)}},
+  3:{async writeValueWithResponse(v){const t=new TextDecoder().decode(v);writes.push(t);if(t==='CFG|CAPS')ack='CAPS|LF|4|ENC3|BTN';if(t==='CFG|VERSION')ack='VER|C124|OTA'+(uid?'1003':'1002');if(t==='CFG|DEVICE'&&uid)ack='DEV|'+uid+'|AV'+uid.slice(-6);if(t.startsWith('CFG|SPEED|'))ack=t.slice(4)}},
+  4:{async readValue(){return textValue(ack)}},
+  6:{async readValue(){return textValue('ENC|D')}},
+ };
+ if(uid&&!cacheOld)chr[9]={async readValue(){return textValue('DEV|'+uid+'|AV'+uid.slice(-6))}};
+ d.gatt={connected:false,async connect(){this.connected=true;return {async getPrimaryService(u){assert.equal(u,uuidBase+'0');return {async getCharacteristic(n){const c=chr[n.slice(-1)];if(!c)throw new DOMException('missing','NotFoundError');return c}}}}},disconnect(){this.connected=false;listeners.get('gattserverdisconnected')?.({target:d})}};
+ return d
+}
+function devApp({chosen,permitted,store=devStore}={}){
+ const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
+ const main=fakeNode(),canvas=fakeNode(),dummy=fakeNode(),options=[];
+ const doc={hidden:false,activeElement:null,getElementById(id){assert(nodes.has(id),'missing '+id);return nodes.get(id)},querySelector(s){return s==='main'?main:s==='canvas'?canvas:dummy},createElement:fakeNode,addEventListener(){}};
+ const win={visualViewport:{height:740,width:402,offsetTop:0,addEventListener(){}},addEventListener(){}};
+ let candidate=chosen;
+ const bluetooth={async requestDevice(o){options.push(o);if(!candidate)throw new DOMException('cancel','NotFoundError');return candidate}};
+ if(permitted)bluetooth.getDevices=async()=>permitted;
+ const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
+ return {...a,nodes,options,select(d){candidate=d}}
+}
+const atomA=testAtom('browser-A','AV123456','AAAAAA123456'),atomB=testAtom('browser-B','AV123456','BBBBBB123456'),atomC=testAtom('browser-C','AtomC124',null);
+let da=devApp({chosen:atomA});
+da.nodes.get('ble').onclick();await da.chooseDevice();assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.nodes.get('bleLabel').textContent,'AV123456');assert(da.ready());
+da.nodes.get('ble').onclick();da.select(atomB);await da.chooseDevice();assert.equal(da.connected().uid,'BBBBBB123456');assert(!atomA.gatt.connected);assert.deepEqual(da.registered().map(r=>r.uid),['BBBBBB123456','AAAAAA123456']);
+da.releaseDevice();
+da=devApp({chosen:atomA});const oldB=da.registered()[0];const count=atomA.writes.length;
+await da.chooseDevice(oldB);assert.equal(da.connected(),null);assert.equal(atomA.writes.length,count);assert(!atomA.gatt.connected);assert.match(da.nodes.get('deviceStatus').textContent,/個体ID/);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0'],name:'AV123456'}]);
+da.select(atomB);await da.chooseDevice(oldB);assert.equal(da.connected().uid,oldB.uid);assert(da.ready());
+da.select(null);await da.chooseDevice();assert.equal(da.connected().uid,oldB.uid);assert(atomB.gatt.connected); // chooser cancellation retains connection
+da.releaseDevice();
+da=devApp({permitted:[atomA,atomB]});await da.refreshKnownDevices();await da.chooseDevice(da.registered().find(r=>r.uid==='AAAAAA123456'));assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.options.length,0);
+da.releaseDevice();da.select(atomC);await da.chooseDevice();assert.equal(da.connected().uid,null);
+assert.match(da.nodes.get('msg').textContent,/個体ID/);
+da.releaseDevice();da=devApp({chosen:atomB});const legacy=da.registered()[0],writes=atomB.writes.length;await da.chooseDevice(legacy);assert.equal(da.connected(),null);assert.equal(atomB.writes.length,writes);
+assert.throws(()=>da.readDeviceIdentity('DEV|AAAAAA123456|AV000000'));
+const cachedNew=testAtom('browser-cached','AtomC124','CCCCCC789ABC',true);da.select(cachedNew);await da.chooseDevice();assert.equal(da.connected().uid,'CCCCCC789ABC');assert.equal(da.nodes.get('bleLabel').textContent,'AV789ABC');assert(cachedNew.writes.includes('CFG|DEVICE'));
+assert(!JSON.stringify([...devData]).includes('PIN'));
+console.log('Multi-Atom: full-ID validation before writes, name collision, persistent most-recent order, cancellation, getDevices/fallback, legacy behavior and mismatch rejection passed.');

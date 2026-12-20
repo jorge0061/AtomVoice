@@ -46,6 +46,14 @@
 
 CLIによる公開は `npm install && npm run build && npx wrangler deploy --config console/wrangler.jsonc`（必要な場合のみ実行）。
 
+## Bluetooth接続（複数台）
+
+- OTA 1003試験ファームウェアでは、本体固有の名前（例：`AV6789AB`）を表示します。接続中は画面上部、登録済み一覧では機種名（ATOM S3 Lite）も表示します。
+- 初回のペアリングのみ、本体が待機中かつ未接続の状態でボタンを3秒長押しして離します。オレンジ点滅中の最大60秒以内に、画面上部のBluetooth →「新しいAtomを登録」からその端末を選び、個別に設定済みのBluetooth PINで認証します。通常は新規ペアリングを許可しません。成功すると受付は終了します。
+- 登録済み端末はブラウザ内に保存され、前回の接続先を最上段に表示します。接続先を明示的に選択し、認証済みGATTで本体の48-bit個体IDを照合します。選択していない端末へ自動接続・自動送信はしません。
+- Web Bluetoothの登録済み端末取得機能があるブラウザでは許可済みのオブジェクトを再利用し、それ以外では端末選択ダイアログを開きます。Bluefyでの再接続・名前のキャッシュ・OTA移行は実機で確認してください。
+- 「削除」はコンソール内の登録を外す操作で、OSのBluetoothペアリングを削除する操作ではありません。旧ファームウェアは個体IDと新規ペアリング受付制限に未対応です。複数台運用前に対応ファームウェアを検証してください。
+
 ## 2. 利用者の初回設定（共通コンソールの設定ガイドから）
 
 APIを使わない場合は不要。
@@ -88,3 +96,4 @@ npm run build
 - https://developers.cloudflare.com/workers/configuration/secrets/
 - https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
 - https://platform.openai.com/docs
+
