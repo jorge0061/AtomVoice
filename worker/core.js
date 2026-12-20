@@ -327,6 +327,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <input class="api-input" id="apiServer" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://…workers.dev">
 <label class="setting-label" for="apiAccessCode">接続コード</label>
 <input class="api-input" id="apiAccessCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="専用サーバーの接続コード">
+<div class="setting-row"><label for="apiSaveCode">接続コードをこの端末に保存</label><input id="apiSaveCode" type="checkbox" checked></div>
 <div class="row"><button id="apiGuideToggle" type="button" class="action" aria-expanded="false" aria-controls="apiGuide">初回設定ガイド</button><button id="apiDisconnect" class="action" disabled>解除</button><button id="apiConnect" class="big">接続</button></div>
 <div id="apiGuide" class="settings-subgroup" hidden>
  <p>1. OpenAI PlatformでAPIキーを用意し、GitHubの配布手順から自分のCloudflareアカウントにAPI Workerを作成します。</p>
@@ -341,7 +342,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
  <p id="guideNotice" class="setting-help" role="status"></p>
 </div>
 <p class="setting-help" id="apiConnectStatus" role="status">初回設定が必要です。</p>
-<p class="setting-help">OpenAI APIキーはここに入力しません。接続コードは保存せず、接続トークンのみ今回のブラウザセッション中に使用します。</p>
+<p class="setting-help">保存すると初回だけ接続コードの入力が必要です。個人端末でのみ使用してください。解除すると保存済みコードを消去します。OpenAI APIキーはここに入力・保存しません。</p>
 </section>
 <section class="settings-group" aria-labelledby="audioSettingsTitle">
 <h3 id="audioSettingsTitle">音声入力</h3>
@@ -514,9 +515,9 @@ function releaseDevice(){
 }
 
 // Public frontend: a provider key is never accepted, stored, or used here.
-const CONNECTION_URL_KEY='atom-personal-server-v1',CONNECTION_SESSION_KEY='atom-personal-session-v1';
+const CONNECTION_URL_KEY='atom-personal-server-v1',CONNECTION_SESSION_KEY='atom-personal-session-v1',CONNECTION_CODE_KEY='atom-personal-code-v1',CONNECTION_SAVE_KEY='atom-personal-save-code-v1';
 const SESSION_MAX_SECONDS=12*60*60;
-let serverURL='',serverToken='',serverExpiry=0,connectionBusy=false;
+let serverURL='',serverToken='',serverExpiry=0,connectionBusy=false,savedAccessCode='',renewalPromise=null,nextRenewAttempt=0,saveCodePreference=true;
 function normalizeWorkerURL(raw){
  try{
   const u=new URL(String(raw).trim());
@@ -528,8 +529,16 @@ function normalizeWorkerURL(raw){
 function validConnectionSession(value,now=Math.floor(Date.now()/1000)){
  return !!value&&typeof value.token==='string'&&/^v1\.[0-9]{1,12}\.[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{43}$/.test(value.token)&&Number.isSafeInteger(value.expiresAt)&&Number(value.token.split('.')[1])===value.expiresAt&&value.expiresAt>now&&value.expiresAt<=now+SESSION_MAX_SECONDS+60
 }
+function validAccessCode(value){return typeof value==='string'&&!/^sk-/i.test(value)&&/^[A-Za-z0-9_-]{32,128}$/.test(value)}
+function readSavedCode(url){
+ try{if(localStorage.getItem(CONNECTION_SAVE_KEY)==='0')return '';const v=JSON.parse(localStorage.getItem(CONNECTION_CODE_KEY)||'null');return url&&v?.url===url&&validAccessCode(v.code)?v.code:''}catch{return ''}
+}
+function forgetSavedCode(){savedAccessCode='';try{localStorage.removeItem(CONNECTION_CODE_KEY);return !localStorage.getItem(CONNECTION_CODE_KEY)}catch{return false}}
+function rememberSavePreference(value){saveCodePreference=!!value;try{localStorage.setItem(CONNECTION_SAVE_KEY,saveCodePreference?'1':'0')}catch{}}
 function restoreConnection(){
  try{serverURL=normalizeWorkerURL(localStorage.getItem(CONNECTION_URL_KEY)||'')}catch{}
+ try{saveCodePreference=localStorage.getItem(CONNECTION_SAVE_KEY)!=='0'}catch{}
+ savedAccessCode=readSavedCode(serverURL);
  try{
   const data=JSON.parse(sessionStorage.getItem(CONNECTION_SESSION_KEY)||'null');
   if(serverURL&&data?.url===serverURL&&validConnectionSession(data)){serverToken=data.token;serverExpiry=data.expiresAt}
@@ -541,61 +550,86 @@ function clearConnectionSession(){
  serverToken='';serverExpiry=0;enabled=false;
  try{sessionStorage.removeItem(CONNECTION_SESSION_KEY)}catch{}
 }
-function rememberConnection(url,session){
+function rememberConnection(url,session,code,saveCode){
  serverURL=url;serverToken=session.token;serverExpiry=session.expiresAt;
- // Only the chosen server URL persists across browser sessions; provider key
- // and connection code are never saved. The short-lived scoped token is session-only.
+ // This is a user-chosen, scoped Worker credential, not the provider API key.
+ // Remember only a successfully authenticated code on this browser origin.
+ // It is sensitive local browser storage, not an OS password vault.
  try{localStorage.setItem(CONNECTION_URL_KEY,url)}catch{}
  try{sessionStorage.setItem(CONNECTION_SESSION_KEY,JSON.stringify({url,token:session.token,expiresAt:session.expiresAt}))}catch{}
+ rememberSavePreference(saveCode);
+ if(saveCode){
+  try{localStorage.setItem(CONNECTION_CODE_KEY,JSON.stringify({url,code}));savedAccessCode=localStorage.getItem(CONNECTION_URL_KEY)===url?readSavedCode(url):'';if(!savedAccessCode)forgetSavedCode()}catch{forgetSavedCode()}
+ }else forgetSavedCode();
 }
 function connectionCurrent(){return !!serverURL&&!!serverToken&&serverExpiry>Math.floor(Date.now()/1000)}
+function renewSavedConnection(){
+ if(renewalPromise)return renewalPromise;
+ if(connectionBusy||Date.now()<nextRenewAttempt)return Promise.resolve(false);
+ const url=serverURL,code=readSavedCode(url);savedAccessCode=code;
+ if(!code)return Promise.resolve(false);
+ connectionBusy=true;
+ renewalPromise=(async()=>{
+  try{await requestConnection(url,code,true,true);nextRenewAttempt=0;return true}
+  catch(e){nextRenewAttempt=Date.now()+60000;if(e?.authStatus===401){if(readSavedCode(url)===code)forgetSavedCode();else savedAccessCode='';clearConnectionSession()}else if(!connectionCurrent())clearConnectionSession();return false}
+  finally{connectionBusy=false;renewalPromise=null;update()}
+ })();return renewalPromise;
+}
 async function personalFetch(path,options={}){
  if(!['/status','/proof','/referral','/token','/transcribe'].includes(path))throw Error('許可されていないAPIです');
+ // Refresh only when a real operation needs a session; no polling or OpenAI call.
+ if(!connectionCurrent()||(path!=='/status'&&serverExpiry-Math.floor(Date.now()/1000)<60&&savedAccessCode))await renewSavedConnection();
+ if(options.signal?.aborted)throw options.signal.reason||new DOMException('中止しました','AbortError');
  if(!connectionCurrent()){clearConnectionSession();update();throw Error('設定から専用サーバーへ接続してください')}
  const h=new Headers(options.headers||{});h.set('Authorization','Bearer '+serverToken);
  const selected=serverURL,token=serverToken;
  const r=await fetch(selected+path,{...options,headers:h,mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'});
  if(r.status===401&&selected===serverURL&&token===serverToken){
-  clearConnectionSession();pauseAuto('AI接続の有効期限が切れました。設定から再接続してください');if(liveMode)liveStopAuto('');update();
+  clearConnectionSession();pauseAuto('AI接続が切れました。');if(liveMode)liveStopAuto('');update();
+  // Renew the authentication only. Never replay a medical request after 401.
+  const renewed=await renewSavedConnection();pauseAuto(renewed?'AI接続を更新しました。必要な操作をもう一度実行してください。':'AI接続の設定を確認してください');update();
  }
  return r
 }
 function renderConnection(){
  const ready=enabled&&connectionCurrent();
- $('apiState').textContent=ready?'AI接続済み':'AI未接続';
- $('apiConnectStatus').textContent=connectionBusy?'接続を確認中…':ready?'専用サーバーへ接続済み（今回の接続は最大12時間）':serverURL?'専用サーバーへ未接続':'初回設定が必要です。PC送信・本体更新は使えます。';
+ $('apiState').textContent=ready?'AI接続済み':connectionBusy?'AI接続確認中':'AI未接続';
+ $('apiConnectStatus').textContent=connectionBusy?'接続を確認中…':ready?(savedAccessCode?'専用サーバーへ接続済み・端末保存済み（自動再接続）':'専用サーバーへ接続済み（端末保存なし、最長12時間）'):savedAccessCode?'接続コード保存済み。「接続」で再接続できます。':serverURL?'専用サーバーへ未接続':'初回設定が必要です。PC送信・本体更新は使えます。';
  const busy=connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending();
- $('apiConnect').disabled=$('apiServer').disabled=$('apiAccessCode').disabled=busy;
- $('apiDisconnect').disabled=busy||!serverToken;
+ $('apiConnect').disabled=$('apiServer').disabled=$('apiAccessCode').disabled=$('apiSaveCode').disabled=busy;
+ $('apiDisconnect').disabled=busy||(!serverToken&&!savedAccessCode);
+ $('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';
 }
-async function requestConnection(rawURL,rawCode){
+async function requestConnection(rawURL,rawCode,saveCode=true,automatic=false){
  const url=normalizeWorkerURL(rawURL),accessCode=String(rawCode||'').trim();
  if(!url)throw Error('https://…workers.dev の専用サーバーURLを入力してください');
- if(/^sk-/i.test(accessCode)||!/^[A-Za-z0-9_-]{32,128}$/.test(accessCode))throw Error('専用サーバーの接続コードを入力してください。OpenAIのAPIキーではありません。');
+ if(!validAccessCode(accessCode))throw Error('専用サーバーの接続コードを入力してください。OpenAIのAPIキーではありません。');
  const headers={'Content-Type':'application/json','X-Atom':'1'};
  const options={method:'POST',headers,mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',...(typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(15000)}:{})};
  const r=await fetch(url+'/auth/session',{...options,body:JSON.stringify({accessCode})});
  let session;try{session=await r.json()}catch{throw Error('専用サーバーのURLと設定を確認してください')}
- if(!r.ok)throw Error(session.error||'接続に失敗しました');
+ if(!r.ok)throw Object.assign(Error(session.error||'接続に失敗しました'),{authStatus:r.status});
  if(!validConnectionSession(session))throw Error('専用サーバーのバージョンが対応していません');
  const st=await fetch(url+'/status',{headers:{Authorization:'Bearer '+session.token},mode:'cors',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',...(typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(15000)}:{})});
  if(!st.ok)throw Error('専用サーバーの設定を確認してください');
  const result=await st.json();
  if(result.protocol!==1||result.enabled!==true)throw Error('OpenAI APIキーまたは専用サーバーの設定を確認してください');
- rememberConnection(url,session);enabled=true;return true
+ if(automatic&&readSavedCode(url)!==accessCode)throw Error('保存済み接続が解除されました');
+ rememberConnection(url,session,accessCode,saveCode);enabled=true;return true
 }
 $('apiConnect').onclick=async()=>{
  if(connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending())return;
- const url=$('apiServer').value,code=$('apiAccessCode').value;$('apiAccessCode').value='';
+ const url=$('apiServer').value,code=$('apiAccessCode').value.trim()||readSavedCode(normalizeWorkerURL(url)),saveCode=$('apiSaveCode').checked;$('apiAccessCode').value='';
  connectionBusy=true;update();
- try{await requestConnection(url,code);message('AI接続が有効になりました。')}
- catch(e){message(e.message||'専用サーバーに接続できません')}
+ try{await requestConnection(url,code,saveCode);nextRenewAttempt=0;message(saveCode&&!savedAccessCode?'AI接続済み。端末に接続コードを保存できませんでした。':savedAccessCode?'AI接続済み。接続コードを端末に保存しました。':'AI接続済み。接続コードは保存しません。')}
+ catch(e){if(e?.authStatus===401&&normalizeWorkerURL(url)===serverURL&&code===savedAccessCode){forgetSavedCode();clearConnectionSession()}message(e.message||'専用サーバーに接続できません')}
  finally{connectionBusy=false;syncProofMode();update()}
 };
 $('apiDisconnect').onclick=()=>{
  if(connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending())return;
- clearConnectionSession();pauseAuto('AI接続を解除しました');if(liveMode)liveStopAuto('');syncProofMode();update();
+ const removed=forgetSavedCode();if(!removed)rememberSavePreference(false);clearConnectionSession();pauseAuto(removed?'AI接続を解除し、端末の接続コードを消去しました':'AI接続を解除しました。接続コードの消去が確認できないため、ブラウザのサイトデータを削除してください。');if(liveMode)liveStopAuto('');syncProofMode();update();
 };
+$('apiSaveCode').onchange=()=>{rememberSavePreference($('apiSaveCode').checked);if(!saveCodePreference&&savedAccessCode){const removed=forgetSavedCode();message(removed?'端末の接続コードを消去しました。現在のセッションは有効です。':'接続コードの消去を確認できません。ブラウザのサイトデータを削除してください。');update()}};
 // Help stays within the settings dialog. A navigation would fire pagehide,
 // stop recording and disconnect the Bluetooth GATT session in this WebView.
 $('apiGuideToggle').onclick=()=>{
@@ -639,7 +673,8 @@ $('reviewNumbers').onclick=()=>{
  message('数値を確認しました');update()
 };
 function update(){
- if(enabled&&!connectionCurrent()&&!recording&&!starting&&!finishing)clearConnectionSession();
+ // A saved code permits the next actual AI operation to renew an expired token.
+ if(enabled&&!connectionCurrent()&&!savedAccessCode&&!recording&&!starting&&!finishing)clearConnectionSession();
  const native=isNative(),out=currentOutput(true);
  const main=document.querySelector('main');
  main.classList.toggle('workflow-live',liveMode);main.classList.toggle('workflow-summary',!liveMode);
@@ -1036,7 +1071,7 @@ function prefs(){
  $('terms').value=settings.terms;$('delay').value=settings.delay;$('pause').value=String(settings.pause);$('idleStop').value=String(settings.idleStop);$('proofModel').value=settings.proofModel==='gpt-5.4'?'gpt-5.4':'gpt-5.4-mini';
  $('features').textContent='ブラウザの対応状況：マイク '+(navigator.mediaDevices?.getUserMedia?'○':'×')+' ／ WebRTC '+(window.RTCPeerConnection?'○':'×')+' ／ Bluetooth '+(navigator.bluetooth?'○':'×');
  $('settingsNotice').textContent='';$('settingsNotice').hidden=true;
- $('apiServer').value=serverURL;
+ $('apiServer').value=serverURL;$('apiAccessCode').value='';$('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';$('apiSaveCode').checked=saveCodePreference;
  $('settings').showModal();watchButtonEncoding();update();
 }
 function saveLocalPreferences(){
@@ -1055,8 +1090,8 @@ $('terms').oninput=saveLocalPreferences;
 $('save').onclick=()=>{saveLocalPreferences();$('settings').close()};
 async function init(){
  if(connectionCurrent()){
-  try{const r=await personalFetch('/status');const value=r.ok?await r.json():null;enabled=value?.protocol===1&&value.enabled===true}catch{enabled=false}
- }else enabled=false;
+  try{const r=await personalFetch('/status');const value=r.ok?await r.json():null;enabled=value?.protocol===1&&value.enabled===true;if(!enabled&&value?.needsLogin&&savedAccessCode){clearConnectionSession();await renewSavedConnection()}}catch{enabled=false}
+ }else if(savedAccessCode)await renewSavedConnection();else enabled=false;
  if(!enabled)$('label').textContent='マイクテスト';syncProofMode();update()
 }
 init();
@@ -2038,7 +2073,8 @@ async function sendTransfer(text,automatic,{clear=false}={}){
 }
 $('cancelSend').onclick=()=>{if(writing){stopAfterBlock=true;$('cancelSend').disabled=true;$('hint').textContent='現在の区間終了後に中止します'}};
 $('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),true,{clear:autoMode})};
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
+window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
 window.addEventListener('pagehide',()=>{if(liveMode){liveStopAuto();liveSession?.close();liveRows.length=0;}stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
 </script></body></html>`;
 

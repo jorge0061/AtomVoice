@@ -66,7 +66,7 @@ APIを使わない場合は不要。
    - `LOGIN_RATE`、`API_RATE`、`TOKEN_RATE` はルートのWrangler構成に含む。実際の展開後に3つが動くことを確認する。
 3. 共通コンソールを開いて、設定 → AI接続で自分の `https://…workers.dev` WorkerのURLと接続コードを入力。
 4. 接続済みになったら架空の文章で校閲を試す。「接続済み」はサーバーの認証・設定有無の確認であり、OpenAIの残高や全モデルの権限までは確認しない。
-5. 接続コード自体は保存されない。URLだけを端末に保存し、認証済みセッショントークンを当該ブラウザセッションに最長12時間保持する。再接続時にコードを入力する。
+5. 初回接続時に「接続コードをこの端末に保存」を選ぶと、URLにひも付けて接続コードをブラウザのローカルストレージに保存する。認証トークンは最長12時間で、期限切れ時は保存済みコードで必要時のみ再認証する。個人端末でのみ保存し、共用端末ではチェックを外す。接続解除で保存済みコードとセッショントークンを消去する。OpenAI APIキーは保存しない。
 
 CLIで個別APIを展開する場合はルートの `npx wrangler deploy`、それぞれ `npx wrangler secret put OPENAI_API_KEY` 等で設定する（実行前にコード・通信先をレビューする）。本番リポジトリやブラウザにAPIキーを入れない。
 
@@ -96,4 +96,5 @@ npm run build
 - https://developers.cloudflare.com/workers/configuration/secrets/
 - https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
 - https://platform.openai.com/docs
+
 

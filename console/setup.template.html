@@ -9,7 +9,7 @@
 <label for="code">ATOM_ACCESS_CODE（Secret）</label><div class="row"><input id="code" readonly placeholder="接続コードを生成"><button id="generate">生成</button><button id="copyCode" disabled>コピー</button></div><p class="small">生成したコードを自分のパスワード管理などに保存してください。OpenAI APIキーではありません。</p>
 <label for="origin">ATOM_ALLOWED_ORIGIN（Secretまたは通常変数）</label><div class="row"><input id="origin" readonly><button id="copyOrigin" disabled>コピー</button></div><p class="small">末尾の「/」やパスは不要です。本番コンソールのHTTPS URLと一致させてください。</p>
 <div id="notice" role="status" class="small"></div></section>
-<section><h2>3. Atom Voiceへ接続する</h2><ol><li>CloudflareのWorkerのURL（<code>https://…workers.dev</code>）をコピー。</li><li>Atom Voiceの設定 → AI接続を開く。</li><li>WorkerのURLと接続コードを入力して「接続」。</li><li>架空の文章で校閲を試す。</li></ol><p class="small">URLは端末に保存されます。接続コードは保存されず、セッションは最長12時間です。再接続の際は同じ接続コードを使用します。</p></section>
+<section><h2>3. Atom Voiceへ接続する</h2><ol><li>CloudflareのWorkerのURL（<code>https://…workers.dev</code>）をコピー。</li><li>Atom Voiceの設定 → AI接続を開く。</li><li>WorkerのURLと接続コードを入力して「接続」。</li><li>架空の文章で校閲を試す。</li></ol><p class="small">個人端末では「接続コードをこの端末に保存」を選択すると初回入力だけで利用できます。12時間のセッション期限が切れたら必要時のみ再認証します。共用端末では保存を解除してください。OpenAI APIキーは端末に保存されません。</p></section>
 <p class="warn">API利用料は利用者自身の負担になります。医療機関の許可、委託先の契約・データ取り扱いなどを確認するまでは、患者を特定できる情報を入力しないでください。</p>
 </main><script>
 const $=id=>document.getElementById(id);
@@ -19,3 +19,4 @@ $('generate').onclick=()=>{try{const bytes=crypto.getRandomValues(new Uint8Array
 async function copy(id){try{await navigator.clipboard.writeText($(id).value);$('notice').textContent='コピーしました。'}catch{$(id).focus();$(id).select();$('notice').textContent='選択したテキストをコピーしてください。'}}
 $('copyCode').onclick=()=>copy('code');$('copyOrigin').onclick=()=>copy('origin');
 </script></body></html>
+
