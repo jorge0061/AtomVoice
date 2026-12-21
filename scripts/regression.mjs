@@ -26,7 +26,7 @@ assert.equal((await worker.fetch(req('/proof',{text:'胸水中流 35%'}),env)).s
 const upgraded=await (await worker.fetch(req('/proof',{text:'胸水中流 35%',model:'gpt-5.4'}),env)).json();assert.equal(upstream.b.model,'gpt-5.4');assert.equal(upstream.b.reasoning.effort,'none');assert.match(upstream.b.instructions,/再燃なし.*再狭窄なし/);assert.match(upstream.b.instructions,/自然な医学用語.*原文のまま固定/);assert.match(upstream.b.instructions,/体言止め/);assert.equal(upstream.b.input,'胸水中流 35%');assert.equal(upgraded.cost,.0004);assert.equal(upgraded.model,'gpt-5.4');
 await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
 assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');
-assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
+assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/胸部絞扼感/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
 const client=html.split('<script>')[1].split('</script>')[0],packets=new Function(client.slice(client.indexOf('function packets'),client.indexOf('function bleDown'))+';return packets')();
 const [h,...chunks]=packets('CAG 施行\n胸痛なし');assert.equal(chunks.pop()[0],3);const bytes=Buffer.from(chunks.flatMap(x=>x.slice(1)));assert.equal(bytes.toString('utf16le'),'CAG 施行\n胸痛なし');assert.equal(bytes.length/2,h[1]);assert.throws(()=>packets('😀'));
 console.log('Auth, server API contract, client JS and BLE protocol checks passed.');
@@ -436,10 +436,13 @@ hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();
 // Cancel and short release before mic permission resolution: no upload or leaked mic.
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
 hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
-// Numeric guard blocks automatic sending and keeps original.
+// Numeric guard retains the proposal AND original but blocks automatic send.
 const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-5.4-mini',cost:0});
 await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
-assert.equal(review.app.getRows()[0].text,'駆出率35%。');assert.equal(review.app.getRows()[0].state,'unsent');assert.equal(review.sendCalls.length,0);assert(!review.app.state().liveArmed);
+assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'unsent');assert.equal(review.sendCalls.length,0);assert(!review.app.state().liveArmed);
+const checkBubble=review.nodes.get('liveList').children[0];assert.equal(checkBubble.dataset.review,'true');assert.match(checkBubble.children[2].textContent,/駆出率35%/);assert(!checkBubble.children[2].hidden);
+checkBubble.onclick();assert(review.nodes.get('ask').open);review.nodes.get('no').onclick();await flushTick();assert.equal(review.sendCalls.length,0);assert.equal(review.app.getRows()[0].state,'unsent');
+review.nodes.get('liveMove').onclick();assert.equal(review.nodes.get('field').value,'駆出率53%。');assert(!review.nodes.get('numberReview').hidden);assert.match(review.nodes.get('numberDetails').textContent,/35.*53/);assert.match(review.nodes.get('msg').textContent,/要確認/);assert.equal(review.app.getRows()[0].state,'moved');assert.equal(review.sendCalls.length,0);
 hold.app.setRecordMode('continuous');assert(!hold.app.usesHold());
 hold.app.setRecordMode('hold');assert(hold.app.usesHold());
 review.app.releaseWarmMic();
@@ -454,30 +457,45 @@ globalThis.fetch=async(url,opts)=>{
 };
 const clinicalRes=await worker.fetch(req('/proof',{text:'新エコーでは未慢性脊菌運動低下を認めた。',clinical:true}),env);
 assert.equal(clinicalRes.status,200);assert.match(clinicalBody.instructions,/量足強水中流.*両側胸水貯留/);assert.match(clinicalBody.instructions,/投与経路・頻度/);assert.match(clinicalBody.instructions,/【要確認：原文の語句】/);assert.match(clinicalBody.instructions,/救急95%.*99%と推測しない/);
-await worker.fetch(req('/proof',{text:'架空の文。'}),env);assert(!clinicalBody.instructions.includes('【自動入力専用】'));
+assert.match(clinicalBody.instructions,/【数字への誤認識】/);assert.match(clinicalBody.instructions,/診断名を別の診断名へ置換しない/);
+await worker.fetch(req('/proof',{text:'架空の校閲対象。',clinical:true,context:'前'.repeat(400),following:'後'.repeat(200)}),env);
+assert.deepEqual(JSON.parse(clinicalBody.input),{reference:'前'.repeat(360),following:'後'.repeat(180),target:'架空の校閲対象。'});assert.match(clinicalBody.instructions,/followingも同様に補わず/);
+await worker.fetch(req('/proof',{text:'架空の文。',context:'前'.repeat(400),following:'後'.repeat(200)}),env);assert(!clinicalBody.instructions.includes('【数字への誤認識】'));assert.deepEqual(JSON.parse(clinicalBody.input),{reference:'前'.repeat(180),target:'架空の文。'});
 
 function clinicalQueue(){
- const rows=[],sent=[],calls=[],gates=[],warnings=[];
+ const rows=[],sent=[],calls=[],gates=[],warnings=[],contexts=[];
  const q=makeLive({rows,armed:true,canSend:()=>true,change(){},halt:s=>warnings.push(s),send:async text=>{sent.push(text);return true},
- review:raw=>{calls.push(raw);return new Promise(resolve=>gates.push(resolve))}});
- const ack=(id,previous_item_id)=>q.event({type:'input_audio_buffer.committed',item_id:id,previous_item_id});
+ review:(raw,signal,context,following)=>{calls.push(raw);contexts.push({context,following});return new Promise(resolve=>gates.push(resolve))}});
+ const ack=(id,previous_item_id,context_group)=>q.event({type:'input_audio_buffer.committed',item_id:id,previous_item_id,context_group});
  const final=(id,transcript)=>q.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript});
- return {q,rows,sent,calls,gates,warnings,ack,final}
+ return {q,rows,sent,calls,gates,warnings,contexts,ack,final}
 }
 let cq=clinicalQueue();
 cq.ack('a',null);cq.ack('b','a');cq.q.event({type:'conversation.item.input_audio_transcription.delta',item_id:'a',delta:'新エコー'});
 assert.equal(cq.calls.length,0);
 cq.final('b','偽尿薬を開始。');await flushTick();assert.equal(cq.calls.length,0);
-cq.final('a','新エコーで評価。');cq.final('a','重複');await flushTick();assert.deepEqual(cq.calls,['新エコーで評価。']);assert(cq.q.reviewing);assert.equal(cq.sent.length,0);
+cq.final('a','新エコーで評価。');cq.final('a','重複');await flushTick();assert.deepEqual(cq.calls,['新エコーで評価。']);assert(cq.q.reviewing);assert.equal(cq.sent.length,0);assert.deepEqual(cq.contexts[0],{context:'',following:'偽尿薬を開始。'});
 cq.q.finish();assert(cq.q.busy);assert.equal(cq.rows.length,0);
 cq.gates.shift()({text:'心エコーで評価。'});await flushTick();
-assert.deepEqual(cq.sent,['心エコーで評価。']);assert.deepEqual(cq.calls,['新エコーで評価。','偽尿薬を開始。']);assert(cq.q.busy);
+assert.deepEqual(cq.sent,['心エコーで評価。']);assert.deepEqual(cq.calls,['新エコーで評価。','偽尿薬を開始。']);assert.equal(cq.contexts[1].context,'心エコーで評価。');assert(cq.q.busy);
 cq.gates.shift()({text:'利尿薬を開始。'});await flushTick();assert.deepEqual(cq.sent,['心エコーで評価。','利尿薬を開始。']);assert(!cq.q.busy);assert(cq.rows.every(r=>r.state==='sent'&&r.note==='AI校閲済'));
 
-cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','救急95%狭窄。');cq.final('b','胸痛なし。');await flushTick();cq.gates.shift()({text:'【要確認：救急95%】狭窄。',uncertain:true});await flushTick();assert.equal(cq.rows[0].text,'救急95%狭窄。');assert.match(cq.rows[0].note,/要確認/);assert(!cq.q.auto);assert.equal(cq.sent.length,0);
-cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,0);assert(cq.rows.every(r=>r.state==='unsent'));
+cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','救急95%狭窄。');cq.final('b','胸痛なし。');await flushTick();cq.gates.shift()({text:'【要確認：救急95%】狭窄。',uncertain:true});await flushTick();assert.equal(cq.rows[0].text,'【要確認：救急95%】狭窄。');assert.equal(cq.rows[0].original,'救急95%狭窄。');assert(cq.rows[0].reviewRequired);assert.match(cq.rows[0].note,/要確認/);assert(!cq.q.auto);assert.equal(cq.sent.length,0);
+assert.equal(cq.contexts[1].context,'救急95%狭窄。');cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,0);assert(cq.rows.every(r=>r.state==='unsent'));
 cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','心エコー。');cq.final('b','胸痛なし。');await flushTick();cq.q.finish({cancel:true});cq.gates.shift()({text:'変換済み。'});await flushTick();assert.deepEqual(cq.calls,['心エコー。']);assert.deepEqual(cq.rows.map(r=>r.text),['心エコー。','胸痛なし。']);assert.equal(cq.sent.length,0);assert(!cq.q.busy);
-console.log('Plugin-derived medical proofreading, ordered final-only reviews, immediate ordered delivery, duplicate suppression, stop flush and ambiguity/cancel safeguards passed.');
+// A numeric-looking recognition error is a proposed correction, not a true
+// numeric value change that can be accepted silently. The candidate is intact.
+cq=clinicalQueue();cq.ack('a',null,'recording-a');cq.ack('b','a','recording-a');cq.ack('c','b','recording-b');
+cq.final('b','胸部交約感を認める。');cq.final('c','新しい録音。');cq.final('a','当院9級外来へ。検査予定。');await flushTick();
+assert.equal(cq.contexts[0].following,'胸部交約感を認める。');
+cq.gates.shift()({text:'当院救急外来【要確認：9級外来】へ。検査予定。',warning:{before:'9',after:''},uncertain:true});await flushTick();
+assert.equal(cq.rows.length,1);assert.equal(cq.rows[0].text,'当院救急外来【要確認：9級外来】へ。検査予定。');assert.equal(cq.rows[0].original,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].context,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].following,'');assert.equal(cq.sent.length,0);
+cq.gates.shift()({text:'胸部絞扼感を認める。'});await flushTick();assert.equal(cq.contexts[2].context,'');cq.gates.shift()({text:'新しい録音。'});await flushTick();assert.equal(cq.sent.length,0);
+cq=clinicalQueue();cq.ack('a',null);cq.final('a','安定狭心症を考える。');await flushTick();cq.gates.shift()({text:'不安定狭心症を考える。',meaningWarning:true});await flushTick();assert(cq.rows[0].reviewRequired&&cq.rows[0].original==='安定狭心症を考える。');assert.equal(cq.sent.length,0);
+const clinicalMeaningReview=new Function(client.slice(client.indexOf('function clinicalMeaningReview('),client.indexOf('async function proof('))+';return clinicalMeaningReview')();
+for(const [a,b] of [['安定狭心症','不安定狭心症'],['胸痛なし','胸痛あり'],['右肩痛','左肩痛'],['虚血性心症','虚血性心疾患']])assert(clinicalMeaningReview(a,b),a+'→'+b);
+for(const [a,b] of [['新エコー','心エコー'],['胸部交約感','胸部絞扼感'],['浮腫なし','浮腫を認めず']])assert(!clinicalMeaningReview(a,b),a+'→'+b);
+console.log('Context-aware medical proofreading: bounded ordered context, no cross-recording context, visible flagged proposal and raw, numeric/diagnosis/polarity guards and cancellation passed.');
 
 // Common live control remains independent of the summary proof setting.
 const shared=heldMock();await flushTick();shared.app.setWorkflow(true);
@@ -697,12 +715,12 @@ await negotiating.result('接続中に終了しました。');await nStop;assert
 console.log('Swipe-lock realtime: local prefix ordering, visible deltas, automatic sends while held, return to ordinary holds, and stop during negotiation checked.');
 
 // In manual mode, locked streaming displays and retains finals but never sends.
-const lockManual=heldMock(undefined,true);await flushTick();lockManual.app.setWorkflow(true);lockManual.app.arm();lockManual.nodes.get('liveAuto').onclick();
+const lockManual=heldMock(undefined,true);await flushTick();lockManual.app.setWorkflow(true);lockManual.app.arm();lockManual.app.setProof(true);lockManual.nodes.get('liveAuto').onclick();
 const lmButton=lockManual.nodes.get('start');lmButton.onpointerdown(evt(350,12));await flushTick();lockManual.tick();
 lockManual.winEvents.get('pointermove')(evt(280,12));lockManual.winEvents.get('pointerup')(evt(280,12));await flushTick();await flushTick();
-assert(lockManual.app.state().streaming);await lockManual.result('固定前です。');lockManual.tick();lockManual.nodes.get('liveCommit').onclick();
+assert(lockManual.app.state().streaming);await lockManual.result('固定前です。');assert.equal(lockManual.proofCalls.length,1);await lockManual.finishProof('固定前です。');lockManual.tick();lockManual.nodes.get('liveCommit').onclick();
 lockManual.rtEvent({type:'input_audio_buffer.committed',item_id:'manual1',previous_item_id:null});
-lockManual.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'manual1',transcript:'固定中です。'});await flushTick();
+lockManual.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'manual1',transcript:'固定中です。'});await flushTick();assert.equal(lockManual.proofCalls.length,2);assert.equal(lockManual.proofCalls[1].context,'固定前です。');await lockManual.finishProof('固定中です。');
 assert.equal(lockManual.sendCalls.length,0);assert.deepEqual(lockManual.app.getRows().map(v=>v.state),['unsent','unsent']);
 await lockManual.app.holdStop();assert(!lockManual.app.state().held);lockManual.app.releaseWarmMic();
 // Background during fixed recording aborts streaming and local uploads, disarms
