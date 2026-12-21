@@ -257,14 +257,15 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .settings-heading .heading-copy{flex:1;min-width:0}
 #settings #save{width:auto;min-height:40px;white-space:nowrap;background:#174c45;color:white;border-radius:12px;padding:9px 16px;font-size:14px}
 #settingsUpdateJump{background:#d9f1e4;color:#175b43;font-size:12px;white-space:nowrap;padding:8px 10px;min-height:39px;border-radius:10px}
-#settingsScroll{display:flex;flex-direction:column;gap:10px;padding:12px 12px 16px;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+#settingsScroll{--settings-gap:9px;display:flex;flex-direction:column;gap:var(--settings-gap);padding:10px 12px 14px;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
 #settingsScroll>*{flex-shrink:0}
-.settings-group{margin:0;padding:13px 14px;border:1px solid #dfe7e1;border-radius:16px;background:#fff;color:#192c34}
-.settings-group h3{font-size:15px;font-weight:700;margin:0 0 9px;color:#194c42;line-height:1.3}
+.settings-group{margin:0;padding:11px 13px;border:1px solid #dfe7e1;border-radius:16px;background:#fff;color:#192c34}
+.settings-group h3{font-size:15px;font-weight:700;margin:0 0 7px;color:#194c42;line-height:1.3}
 .setting-label{font-size:14px;font-weight:600;display:block;margin:9px 0 5px}
-.setting-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0;min-height:44px;padding:7px 0}
+.setting-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0;min-height:44px;padding:5px 0}
 .setting-row+.setting-row{border-top:1px solid #edf1ee}
 .setting-row label{font-size:14px;font-weight:500;flex:1;min-width:0}
+.setting-row label small{display:block;font-size:11px;font-weight:400;color:#667976;line-height:1.4;margin:2px 0 0;overflow-wrap:anywhere}
 .setting-row select{flex-shrink:0;max-width:56%;font-size:14px;min-height:36px;background:#f8faf8;border-color:#e0e7e1}
 .setting-help{font-size:12px!important;line-height:1.5;color:#667976;margin:4px 0 8px;overflow-wrap:anywhere}
 .setting-help:empty{display:none}
@@ -279,7 +280,10 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .settings-diagnostics[open]>summary::after,.settings-menu[open]>summary::after{transform:rotate(45deg)}
 .settings-diagnostics .action{padding:9px 0;min-height:40px}
 .settings-summary-label{flex:1;min-width:0}.settings-summary-label small{display:block;font-size:11px;font-weight:400;color:#77877e;margin-top:2px}
-.settings-menu{padding:0 14px}.settings-menu>summary{min-height:51px}
+.settings-menu{padding:0 13px}.settings-menu>summary{min-height:48px}
+#apiPanel{border-radius:16px 16px 0 0}
+#otaPanel:not(.is-priority){margin-top:calc(-1 * var(--settings-gap));border-top:0;border-radius:0}
+#usagePanel{margin-top:calc(-1 * var(--settings-gap));border-top:0;border-radius:0 0 16px 16px}
 .settings-menu[open]>summary{border-bottom:1px solid #e7ede8}
 .settings-menu-body{padding:10px 0 13px}
 .settings-menu-body .setting-row{padding:5px 0}
@@ -288,7 +292,7 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .settings-state[data-state=ready]{color:#17714e}.settings-state[data-state=attention]{color:#a16b25}
 #settingsNotice{flex-shrink:0;max-height:90px;overflow:auto;font-size:13px!important;border-radius:0;background:#eaf3ed;color:#31594a;margin:0;padding:8px 15px;border-bottom:1px solid #d9e7dc}
 #settingsNotice[data-state=error]{background:#fff2df;color:#724216;border-bottom-color:#eed5b5}
-#otaPanel.is-priority{order:-1;border:1px solid #afd8c3;background:#f1faf4;box-shadow:0 2px 8px #174c4510}
+#otaPanel.is-priority{order:-1;margin-top:0;border-radius:16px;border:1px solid #afd8c3;background:#f1faf4;box-shadow:0 2px 8px #174c4510}
 #otaPanel.is-priority>summary{color:#174c45}
 #otaPanel.is-priority[open]>summary{border-bottom-color:#cce7d5}
 #otaPanel.is-priority #otaSummary{font-weight:700;color:#126743}
@@ -306,11 +310,14 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #apiPanel .api-actions{display:flex;justify-content:space-between;gap:10px;margin:3px 0}
 #apiGuide .row .api-input{min-width:0;flex:1}#apiGuide .row button{flex-shrink:0}
 #apiGuide p{font-size:13px;overflow-wrap:anywhere}
-#pcInputGroup .setting-help{margin-bottom:4px}
+#pcInputGroup .setting-help{margin-bottom:3px}
+#pcInputGroup #deviceSettingsState{margin-top:2px}
+#pcInputGroup #encodingHelp{font-size:11px!important;margin:2px 0 0}
 #pcInputGroup #imePanel,#audioSettingsGroup #audioDetails{border-top:1px solid #edf1ee;margin-top:5px}
-#aiModelGroup .setting-row{padding:2px 0}
+#aiModelGroup .setting-row{padding:0}
+#aiModelGroup #documentSettingsTitle{font-weight:600}
 #usagePanel .settings-menu-body{font-size:13px}
-@media(max-width:350px){#settings{width:96%}.settings-heading{padding:11px 12px;gap:6px}#settingsScroll{padding:9px;gap:8px}.settings-group{padding:11px 12px}.settings-menu{padding:0 12px}#settings #save{padding:8px 12px}}
+@media(max-width:350px){#settings{width:96%}.settings-heading{padding:11px 12px;gap:6px}#settingsScroll{--settings-gap:8px;padding:9px}.settings-group{padding:11px 12px}.settings-menu{padding:0 12px}#settings #save{padding:8px 12px}}
 #recordModes{display:flex;gap:4px;background:#e7eee9;border-radius:10px;padding:3px;margin:5px 0}
 #recordModes button{flex:1;min-height:34px;border-radius:8px;color:#52665e;font-size:14px}
 #recordModes button[aria-pressed=true]{color:#165344;background:white}
@@ -378,8 +385,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <h3 id="audioSettingsTitle">音声入力</h3>
 <div id="recordModes" aria-label="録音方式"><button id="holdMode" aria-pressed="true">長押し・固定</button><button id="continuousMode" aria-pressed="false">連続録音</button></div>
 <p class="setting-help" id="recordModeHelp"></p>
-<div class="setting-row"><label for="idleStop">無音時の録音自動終了</label><select id="idleStop"><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option><option value="35">35秒</option><option value="40">40秒</option><option value="45">45秒</option><option value="50">50秒</option><option value="55">55秒</option><option value="60">60秒</option></select></div>
-<p class="setting-help">録音固定・連続録音時、無音で録音とAPI接続を終了。</p>
+<div class="setting-row"><label for="idleStop">無音時の録音自動終了<small>固定・連続録音／API接続も終了</small></label><select id="idleStop"><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option><option value="35">35秒</option><option value="40">40秒</option><option value="45">45秒</option><option value="50">50秒</option><option value="55">55秒</option><option value="60">60秒</option></select></div>
 <details id="audioDetails" class="settings-diagnostics"><summary><span class="settings-summary-label">音声入力の詳細<small>認識遅延・文確定・用語ヒント</small></span></summary>
 <div id="holdSettings" class="setting-row"><label for="holdProof">音声入力のAI校閲</label><select id="holdProof"><option value="off">OFF</option><option value="on">ON</option></select></div>
 <div id="cloudSettings"><div class="setting-row"><label for="delay">リアルタイム認識の遅延</label><select id="delay"><option value="low">短め</option><option value="medium">標準</option></select></div>
@@ -390,8 +396,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 </section>
 <section id="pcInputGroup" class="settings-group" aria-labelledby="deviceSettingsTitle">
 <h3 id="deviceSettingsTitle">PCへの入力</h3>
-<div class="setting-row"><label for="encoding">日本語入力方式</label><select id="encoding"><option value="D">Windows 10進法</option><option id="encodingHex" value="H">Windows 16進法</option><option id="encodingMac" value="M">Mac Unicode</option></select></div>
-<p class="setting-help" id="encodingHelp"></p>
+<div class="setting-row"><label for="encoding">日本語入力方式<small id="encodingHelp"></small></label><select id="encoding"><option value="D">Windows 10進法</option><option id="encodingHex" value="H">Windows 16進法</option><option id="encodingMac" value="M">Mac Unicode</option></select></div>
 <div class="setting-row"><label for="speed">PCへの打鍵速度</label><select id="speed"><option value="0">標準</option><option value="1">中速</option><option value="2">高速</option><option id="speedFastest" value="3" selected>最速</option></select></div>
 <p class="setting-help" id="deviceSettingsState"></p>
 <details id="imePanel" class="settings-diagnostics"><summary><span class="settings-summary-label">Windows IME OFFの検証</span></summary>
@@ -408,9 +413,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 </details>
 </section>
 <section id="aiModelGroup" class="settings-group" aria-labelledby="documentSettingsTitle">
-<h3 id="documentSettingsTitle">AI処理</h3>
-<div class="setting-row"><label for="proofModel">校閲・紹介状生成のモデル</label><select id="proofModel"><option value="gpt-5.4-mini">GPT-5.4 mini</option><option value="gpt-5.4">GPT-5.4</option></select></div>
-<p class="setting-help">音声・テキストの校閲と紹介状作成に共通。</p>
+<div class="setting-row"><label for="proofModel"><span id="documentSettingsTitle">校閲・紹介状生成のモデル</span><small>音声・テキストに共通</small></label><select id="proofModel"><option value="gpt-5.4-mini">GPT-5.4 mini</option><option value="gpt-5.4">GPT-5.4</option></select></div>
 </section>
 <h3 class="settings-management-label">接続・管理</h3>
 <details id="apiPanel" class="settings-group settings-menu"><summary><span id="apiConnectionTitle" class="settings-summary-label">AIサーバー接続</span><span id="apiState" class="settings-state" role="status">確認中</span></summary>
@@ -791,7 +794,7 @@ function update(){
  $('encodingMac').disabled=!macEncodingSupported;$('encodingHex').disabled=!hexSupported;$('speedFastest').disabled=!!shortRx&&!lineSupported;
  const encodingGuide=settings.encoding==='M'?'Mac：入力ソースにUnicode Hex Inputを選択。':settings.encoding==='H'?'Windows：16進数入力（EnableHexNumpad）の設定が必要。':'Windows：10進数Alt入力。';
  $('encodingHelp').textContent=encodingGuide+(buttonEncodingSupported?' 本体ボタンでも切替可能。':'');
- $('deviceSettingsState').textContent=!shortRx||!shortAck?'Bluetooth接続後に本体の設定を変更できます。':speedBusy||bleConnecting?'本体の設定を確認・反映中…':!encodingReady?'本体の入力方式を確認できません。再接続を試してください。':!hexSupported?'本体はWindows 10進法のみ対応。':'接続済み。設定変更は確認後すぐ本体に反映されます。';
+ $('deviceSettingsState').textContent=!shortRx||!shortAck?'Bluetooth接続後に変更できます。':speedBusy||bleConnecting?'本体の設定を確認・反映中…':!encodingReady?'本体の入力方式を確認できません。再接続を試してください。':!hexSupported?'本体はWindows 10進法のみ対応。':'接続済み・変更は本体に反映されます。';
  $('autoSend').disabled=!encodingReady||bleConnecting||writing||speedBusy||pending>0;
  for(const b of $('historyList').querySelectorAll('button'))b.disabled=!encodingReady||!rx||!shortRx||!shortAck||bleConnecting||writing||speedBusy||recording||finishing||pending>0;
  $('clearHistory').disabled=writing;$('openHistory').disabled=!history.length||writing;
