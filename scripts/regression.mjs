@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import relay from '../worker/index.js';
-import {view,speechCheckView} from '../worker/core.js';
+import {view} from '../worker/core.js';
 const site='https://atom.test',workerURL='https://atom-test.owner.workers.dev';
 const rate={limit:async()=>({success:true})};
 const baseEnv={ATOM_ALLOWED_ORIGIN:site,ATOM_ACCESS_CODE:'A'.repeat(32),LOGIN_RATE:rate,API_RATE:rate,TOKEN_RATE:rate};
@@ -10,7 +10,7 @@ assert.equal(login.status,200);
 const token=await login.json(),identity={Authorization:'Bearer '+token.token,Origin:site};
 globalThis.sessionStorage={getItem:key=>key==='atom-personal-session-v1'?JSON.stringify({url:workerURL,...token}):null,setItem(){},removeItem(){}};
 const req=(p,b,origin=site)=>new Request(site+p,{method:'POST',headers:{...identity,Origin:origin,'Content-Type':'application/json','X-Atom':'1'},body:JSON.stringify(b)});
-const get=async(p,env={})=>p==='/'?new Response(view):p==='/speech-check'?new Response(speechCheckView,{headers:{'content-security-policy':"connect-src 'none'"}}):worker.fetch(new Request(site+p,{headers:identity}),env);
+const get=async(p,env={})=>p==='/'?new Response(view):worker.fetch(new Request(site+p,{headers:identity}),env);
 let r=await get('/');const html=await r.text();assert.equal(r.status,200);new Function(html.split('<script>')[1].split('</script>')[0]);
 assert.deepEqual(await (await get('/status')).json(),{protocol:1,enabled:false,configured:false,needsLogin:false});
 assert.deepEqual(await (await get('/status',{OPENAI_API_KEY:'mock'})).json(),{protocol:1,enabled:true,configured:true,needsLogin:false});
@@ -299,44 +299,10 @@ assert.deepEqual(macTest.deps.writes,['CFG|CAPS','CFG|CAPS','CFG|ENC|D']);
 assert.equal(await buttonTest.api.applyEncoding('M'),false); // older firmware must reject Mac mode
 console.log('Windows decimal/hex and Mac Unicode capability, confirmed switching, failed acknowledgement blocks send, legacy fallback passed.');
 
-// Speech diagnostic is static and never calls the ATOM or OpenAI API.
-const diagnostic=await get('/speech-check');
-assert.equal(diagnostic.status,200);
-assert.match(diagnostic.headers.get('content-security-policy'),/connect-src 'none'/);
+// The obsolete speech diagnostic page is no longer linked or served.
+assert(!html.includes('speech-check.html'));
 assert.equal((await worker.fetch(new Request(site+'/speech-check'),{})).status,403);
-const diagnosticHtml=await diagnostic.text();
-assert.ok(html.includes('href="speech-check.html"'));
-const diagnosticClient=diagnosticHtml.split('<script>')[1].split('</script>')[0];
-new Function(diagnosticClient);
-const diagnosticMock=()=>{
- const nodes=new Map(),timers=new Map();let seq=0,clock=0;
- const document={getElementById(id){if(!nodes.has(id))nodes.set(id,{textContent:'',value:'',disabled:false,className:'',classList:{toggle(){}},focus(){},select(){}});return nodes.get(id)}};
- class Speech {start(){this.onstart()}stop(){this.onend()}abort(){}}
- const window={webkitSpeechRecognition:Speech,isSecureContext:true,addEventListener(){}};
- const navigator={userAgent:'mock',bluetooth:{}};
- const api=new Function('document','window','navigator','performance','setTimeout','clearTimeout','setInterval','clearInterval',diagnosticClient+';return {startSpeech,stopSpeech,state:()=>({...speech}),engine:()=>recognition};')(
-  document,window,navigator,{now:()=>clock+=100},fn=>{timers.set(++seq,fn);return seq},id=>timers.delete(id),()=>++seq,id=>timers.delete(id)
- );
- return {api,nodes};
-};
-const mock=diagnosticMock();mock.api.startSpeech();
-const engine=mock.api.engine();assert(engine.continuous&&engine.interimResults);
-const result=(transcript,isFinal)=>({0:{transcript},isFinal});
-engine.onresult({resultIndex:0,results:[result('今日は',false)]});
-engine.onresult({resultIndex:0,results:[result('今日は晴れです',true)]});
-engine.onresult({resultIndex:0,results:[result('今日は晴れです',true),result('明日は',false)]});
-engine.onresult({resultIndex:1,results:[result('今日は晴れです',true),result('明日は雨です',true)]});
-engine.onresult({resultIndex:0,results:[result('今日は晴れです',true),result('明日は雨です',true)]});
-assert.equal(mock.api.state().finalTotal,2);
-assert.equal(mock.api.state().finalBeforeStop,2);
-assert.equal(mock.api.state().interim,2);
-assert.equal(mock.nodes.get('finalText').textContent,'今日は晴れです\n明日は雨です');
-assert.match(mock.nodes.get('continuousState').textContent,/成功/);
-assert(!mock.nodes.get('report').value.includes('今日は晴れです'));
-mock.api.stopSpeech();assert(!mock.api.state().automaticEnd);
-const denied=diagnosticMock();denied.api.startSpeech();denied.api.engine().onerror({error:'service-not-allowed'});
-assert.equal(denied.api.state().error,'service-not-allowed');assert(denied.api.state().ended);
-console.log('Speech diagnostic: independent static page, API detection, cumulative result-index deduplication, continuous recognition, permission errors, content-free report passed.');
+console.log('Obsolete speech diagnostic removed.');
 
 // Realtime queue: ordered commit chain, interim-only previews and HID serialization.
 const queueSrc=client.slice(client.indexOf('function splitLiveSentences('),client.indexOf('let liveMode='));
@@ -882,7 +848,7 @@ for(const endpoint of ['/proof','/referral']){
 console.log('Medical units: exact spoken example, rate/denominator normalization, idempotence, no inferred units, unchanged warning markers, unit mismatch safety and server fallback passed.');
 
 // OTA package parsing, framing and status: a local file only; old/oversized/damaged packages rejected.
-const otaParser=new Function(client.slice(client.indexOf('function parseOtaPackage('),client.indexOf('function renderOta('))+';return {parseOtaPackage,otaDataFrame,otaStatusParse}')();
+const otaParser=new Function(client.slice(client.indexOf('function parseOtaPackage('),client.indexOf('// A console release is public'))+';return {parseOtaPackage,otaDataFrame,otaStatusParse}')();
 const manifestBytes=new Uint8Array(54+70+32768),manifestView=new DataView(manifestBytes.buffer);
 manifestBytes.set(new TextEncoder().encode('ATOMC124'));manifestView.setUint32(8,1,true);manifestView.setUint32(12,1002,true);manifestView.setUint32(16,32768,true);manifestView.setUint16(52,70,true);
 const otaParsed=otaParser.parseOtaPackage(manifestBytes,1001);assert.equal(otaParsed.build,1002);assert.equal(otaParsed.image.length,32768);assert.equal(otaParsed.header.length,124);
@@ -894,23 +860,48 @@ assert.match(html,/Atom本体の更新/);assert.match(html,/type="file" accept="
 console.log('OTA signed package format, build monotonicity, length, offset and status checks passed.');
 
 
+// Public update manifest: strict same-origin file names and build/hash checks.
+const releaseFns=new Function('window',client.slice(client.indexOf('function parseOtaPackage('),client.indexOf('// A console release is public'))+
+ client.slice(client.indexOf('function parseReleaseManifest('),client.indexOf('function resetImeTest('))+
+ ';return {parseReleaseManifest,checkedReleasePackage}')({crypto:globalThis.crypto});
+const testRelease={build:1004,file:'AtomText-OTA1004-C124.atomota',bytes:manifestBytes.length,sha256:'a'.repeat(64),notes:'IME check'};
+const releaseManifest=releases=>({schema:1,target:'ATOMC124',releases});
+assert.equal(releaseFns.parseReleaseManifest(releaseManifest([])),null);
+assert.equal(releaseFns.parseReleaseManifest(releaseManifest([testRelease])).build,1004);
+assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([{...testRelease,file:'https://foreign.test/file'}])));
+assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([{...testRelease,file:'../package.atomota'}])));
+assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([testRelease,testRelease])));
+assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([{...testRelease,sha256:'x'}])));
+assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([{...testRelease,build:1003}])));
+const packageBytes=manifestBytes.slice(), pv=new DataView(packageBytes.buffer);pv.setUint32(12,1004,true);
+packageBytes.set(new Uint8Array(await crypto.subtle.digest('SHA-256',packageBytes.subarray(124))),20);
+const packageHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',packageBytes)),b=>b.toString(16).padStart(2,'0')).join('');
+assert.equal((await releaseFns.checkedReleasePackage(packageBytes,{...testRelease,sha256:packageHash},1003)).build,1004);
+await assert.rejects(releaseFns.checkedReleasePackage(packageBytes,testRelease,1003));
+await assert.rejects(releaseFns.checkedReleasePackage(packageBytes,{...testRelease,sha256:packageHash},1004));
+assert.match(html,/id="otaInstall"/);assert.match(html,/id="imeTest"/);assert.match(html,/id="imeVerified"/);
+assert.match(client,/fetch\(url,\{cache:'no-store',credentials:'omit',redirect:'error'/);
+console.log('Console OTA manifest validation, strict file names, explicit update and IME controls passed.');
+
+
 // Registered Atom management: verified full identity before any configuration
 // writes, including duplicate advertised names and browser fallback without getDevices().
 const devData=new Map();
 const devStore={getItem:k=>devData.get(k)||null,setItem:(k,v)=>devData.set(k,v),removeItem:k=>devData.delete(k)};
 const uuidBase='d4871310-9635-46b5-a117-a516ecaf290';
 const textValue=str=>{const a=new TextEncoder().encode(str);return new DataView(a.buffer)};
-function testAtom(id,name,uid,cacheOld=false){
+function testAtom(id,name,uid,cacheOld=false,build=1003){
  const listeners=new Map(),writes=[];
- let ack='IDLE';
+ let ack='IDLE',ime='L';
  const d={id,name,writes,addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:(k,f)=>{if(listeners.get(k)===f)listeners.delete(k)}};
  const chr={
   1:{async writeValueWithResponse(v){writes.push(v)}},
   2:{async readValue(){return new DataView(Uint8Array.of(0).buffer)}},
-  3:{async writeValueWithResponse(v){const t=new TextDecoder().decode(v);writes.push(t);if(t==='CFG|CAPS')ack='CAPS|LF|4|ENC3|BTN';if(t==='CFG|VERSION')ack='VER|C124|OTA'+(uid?'1003':'1002');if(t==='CFG|DEVICE'&&uid)ack='DEV|'+uid+'|AV'+uid.slice(-6);if(t.startsWith('CFG|SPEED|'))ack=t.slice(4)}},
+  3:{async writeValueWithResponse(v){const t=new TextDecoder().decode(v);writes.push(t);if(t==='CFG|CAPS')ack='CAPS|LF|4|ENC3|BTN';if(t==='CFG|VERSION')ack='VER|C124|OTA'+(uid?String(build):'1002');if(t==='CFG|DEVICE'&&uid)ack='DEV|'+uid+'|AV'+uid.slice(-6);if(t.startsWith('CFG|SPEED|'))ack=t.slice(4);if(t.startsWith('CFG|IME|')){const v=t.split('|');const action=v[2],m=action==='G'?ime:v[3],nonce=v.at(-1);if(action==='S')ime=m;ack='IME|'+action+'|'+m+'|'+nonce+'|OK'}}},
   4:{async readValue(){return textValue(ack)}},
   6:{async readValue(){return textValue('ENC|D')}},
  };
+ if(build>=1004){chr[7]={async readValue(){return textValue('V|'+build+'|OK')}};chr[8]={async writeValueWithResponse(){}};}
  if(uid&&!cacheOld)chr[9]={async readValue(){return textValue('DEV|'+uid+'|AV'+uid.slice(-6))}};
  d.gatt={connected:false,async connect(){this.connected=true;return {async getPrimaryService(u){assert.equal(u,uuidBase+'0');return {async getCharacteristic(n){const c=chr[n.slice(-1)];if(!c)throw new DOMException('missing','NotFoundError');return c}}}}},disconnect(){this.connected=false;listeners.get('gattserverdisconnected')?.({target:d})}};
  return d
@@ -923,7 +914,7 @@ function devApp({chosen,permitted,store=devStore}={}){
  let candidate=chosen;
  const bluetooth={async requestDevice(o){options.push(o);if(!candidate)throw new DOMException('cancel','NotFoundError');return candidate}};
  if(permitted)bluetooth.getDevices=async()=>permitted;
- const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
+ const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,refreshIme,imeCurrent:()=>imeCurrent,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
  return {...a,nodes,options,select(d){candidate=d}}
 }
 const atomA=testAtom('browser-A','AV123456','AAAAAA123456'),atomB=testAtom('browser-B','AV123456','BBBBBB123456'),atomC=testAtom('browser-C','AtomC124',null);
@@ -955,3 +946,16 @@ da.select(renamed);await da.chooseDevice(renamedRecord);assert.deepEqual(da.opti
 assert(!JSON.stringify([...devData]).includes('PIN'));
 console.log('Multi-Atom: full-ID validation before writes, name collision, persistent most-recent order, cancellation, getDevices/fallback, legacy behavior and mismatch rejection passed.');
 
+
+// New firmware handshake and nonce-bound tests: save is unavailable until two tested
+// initial states and explicit confirmation; tests write no text packet.
+const imeAtom=testAtom('browser-IME','AV123456','CCCCCC123456',false,1004);
+const imeApp=devApp({chosen:imeAtom});await imeApp.chooseDevice();await imeApp.refreshIme();
+assert.equal(imeApp.imeCurrent(),'L');
+const method=imeApp.nodes.get('imeMethod'),testBtn=imeApp.nodes.get('imeTest'),saveBtn=imeApp.nodes.get('imeSave'),verified=imeApp.nodes.get('imeVerified');
+method.value='N';method.onchange();assert(saveBtn.disabled);await testBtn.onclick();assert(saveBtn.disabled);
+await testBtn.onclick();assert(saveBtn.disabled);verified.checked=true;verified.onchange();assert(!saveBtn.disabled);await saveBtn.onclick();assert.equal(imeApp.imeCurrent(),'N');
+assert(imeAtom.writes.filter(x=>typeof x==='string'&&x.startsWith('CFG|IME|T|N|')).length===2);
+assert(imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|S|N|')));
+assert(!imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('AT2|')));
+console.log('IME candidate tests, two tests + explicit confirmation, authenticated persistence and no text transmission passed.');

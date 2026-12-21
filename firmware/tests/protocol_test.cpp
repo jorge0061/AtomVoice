@@ -30,7 +30,7 @@ int main(){
   assert(versionCommand((const uint8_t*)"CFG|VERSION",11));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIONX",12));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIO",10));
-  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1003"));
+  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1004"));
   // Explicit Windows IME OFF down/hold/up once, settle; no key in Mac mode.
   for(int mode=0;mode<=2;++mode){
     std::vector<unsigned> events;
@@ -45,6 +45,23 @@ int main(){
     unsigned calls=0,waits=0;
     assert(!prepareInput(0,[&](uint8_t,uint8_t key){assert(key==(calls?0:0x91));return ++calls!=fail;},[&](unsigned){++waits;}));
     assert(calls==2&&waits==(fail==1?0:1));
+  }
+  ImeCommand ic;
+  auto ime=[&](const char* s){return imeCommand((const uint8_t*)s,strlen(s),ic);};
+  assert(ime("CFG|IME|G|123456")&&ic.action=='G'&&ic.id==123456);
+  assert(ime("CFG|IME|T|N|123456")&&ic.method=='N');
+  assert(ime("CFG|IME|S|0|123456")&&ic.method=='0');
+  assert(!ime("CFG|IME|T|0|123456")&&!ime("CFG|IME|T|X|123456")&&!ime("CFG|IME|G|023456")&&!ime("CFG|IME|G|12345"));
+  for(char method:std::string("LNJU0")){
+    std::vector<unsigned> keys;
+    auto send=[&](uint8_t mods,uint8_t k){keys.push_back((unsigned(mods)<<8)|k);return true;};
+    assert(prepareInput(0,send,[](unsigned){},method));
+    if(method=='L')assert((keys==std::vector<unsigned>{0x91,0}));
+    if(method=='N')assert((keys==std::vector<unsigned>{0x8b,0}));
+    if(method=='J')assert((keys==std::vector<unsigned>{0x88,0,0x35,0}));
+    if(method=='U')assert((keys==std::vector<unsigned>{0x88,0,0x435,0}));
+    if(method=='0')assert(keys.empty());
+    keys.clear();assert(prepareInput(2,send,[](unsigned){},method)&&keys.empty());
   }
   auto check=[](uint16_t u,bool hex,std::vector<uint8_t> expected){
     auto c=altCode(u,hex);assert(std::vector<uint8_t>(c.keys,c.keys+c.len)==expected);

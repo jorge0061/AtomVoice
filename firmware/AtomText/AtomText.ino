@@ -7,7 +7,6 @@
 #include <Preferences.h>
 #include <BLESecurity.h>
 #include "ShortcutProtocol.h"
-#include "PairingPin.h"
 #include "OtaUpdate.h"
 #include "PairingGate.h"
 #include <esp_gap_ble_api.h>
@@ -51,6 +50,8 @@ uint16_t buf[300], countChars=0, expected=0, checksum=0, hash16=0;
 std::atomic<int> speedIndex{3};
 // 0: Windows decimal, 1: Windows hexadecimal, 2: macOS Unicode Hex Input.
 std::atomic<int> encodingMode{0};
+std::atomic<char> imeMethod{'L'};
+at1::ImeCommand pendingImeTest; // guarded; main loop owns USB HID
 std::atomic<int> state{0}; // idle, receiving, ready, typing
 std::atomic<bool> lost{false};
 uint32_t since;
@@ -116,6 +117,30 @@ class ShortcutReceiver : public BLECharacteristicCallbacks {
     if(c->getLength()==10&&!memcmp(c->getData(),"CFG|DEVICE",10)){
       if(authOk&&connected&&!lost&&state==0){
         char idValue[32];snprintf(idValue,sizeof idValue,"DEV|%s|%s",deviceUid,advName);shortAck->setValue(idValue);
+      }
+      c->setValue("");xSemaphoreGive(guard);return;
+    }
+    at1::ImeCommand ime;
+    if(at1::imeCommand(c->getData(),c->getLength(),ime)){
+      if(authOk&&connected&&!lost&&state==0){
+        char reply[48];const char method=ime.action=='G'?imeMethod.load():ime.method;
+        if(ime.action=='G'){
+          snprintf(reply,sizeof reply,"IME|G|%c|%lu|OK",method,(unsigned long)ime.id);
+          shortAck->setValue(reply);
+        }else if(encodingMode.load()==2||!bool(USB)){
+          snprintf(reply,sizeof reply,"IME|%c|%c|%lu|ERR",ime.action,method,(unsigned long)ime.id);
+          shortAck->setValue(reply);
+        }else if(ime.action=='S'){
+          const bool ok=encodingPrefsReady&&encodingPrefs.putUChar("ime",uint8_t(method))==1;
+          if(ok)imeMethod=method;
+          snprintf(reply,sizeof reply,"IME|S|%c|%lu|%s",method,(unsigned long)ime.id,ok?"OK":"ERR");
+          shortAck->setValue(reply);
+        }else{
+          // No HID inside the BLE callback. Reserve the idle state for the test.
+          pendingImeTest=ime;state=3;
+          snprintf(reply,sizeof reply,"IME|T|%c|%lu|WAIT",method,(unsigned long)ime.id);
+          shortAck->setValue(reply);
+        }
       }
       c->setValue("");xSemaphoreGive(guard);return;
     }
@@ -185,7 +210,7 @@ class OtaReceiver : public BLECharacteristicCallbacks {
 // Read the pre-existing bond database BEFORE security negotiation begins.
 // iOS may use a resolvable private address, so also resolve it with the
 // peer's stored IRK (Bluetooth ah function). Address resolution is only a
-// routing/admission hint; existing MITM-protected link keys remain mandatory.
+// routing/admission hint; existing encrypted link keys remain mandatory.
 esp_bd_addr_t peerAddress{};
 bool resolvesRpa(const uint8_t *address,const uint8_t *irk){
   if((address[0]&0xC0)!=0x40)return false;
@@ -226,19 +251,19 @@ class Link : public BLEServerCallbacks {
   void onDisconnect(BLEServer*) override {authOk=false;connected=false;lost=true;}
 };
 class Security : public BLESecurityCallbacks {
-  uint32_t onPassKeyRequest() override {
-    if(!pairing.newPairing(millis())){rejectPeer();return UINT32_MAX;}
-    return ATOM_PAIRING_PIN;
-  }
-  void onPassKeyNotify(uint32_t) override {if(!pairing.newPairing(millis()))rejectPeer();}
+  // No display/keypad: LE Secure Connections Just Works. Do not accept a
+  // passkey or numeric comparison request in this mode.
+  uint32_t onPassKeyRequest() override {rejectPeer();return UINT32_MAX;}
+  void onPassKeyNotify(uint32_t) override {rejectPeer();}
   bool onSecurityRequest() override {return connected&&pairing.security(millis());}
-  bool onConfirmPIN(uint32_t) override {return false;} // passkey-only, never silently confirm
+  bool onConfirmPIN(uint32_t) override {return false;} // never silently confirm numeric comparison
   void onAuthenticationComplete(esp_ble_auth_cmpl_t e) override {
-    const bool secure=e.success&&(e.auth_mode&ESP_LE_AUTH_REQ_MITM)&&(e.auth_mode&ESP_LE_AUTH_REQ_SC_ONLY);
+    const bool secure=e.success&&(e.auth_mode&ESP_LE_AUTH_REQ_SC_ONLY)&&(e.auth_mode&ESP_LE_AUTH_BOND);
     const bool needsWindow=pairing.needsWindow();
     authOk=connected&&pairing.authenticated(secure,millis());
     if(authOk){
       if(needsWindow)pairing.accept(); // one new bond per physical activation
+      else pairing.close(); // a known peer reconnecting closes an unused window
     }else{
       // Do not delete the user's existing bond after a failed reconnect.
       // If the stack wrote an unauthorized *new* bond, remove only that peer.
@@ -247,46 +272,54 @@ class Security : public BLESecurityCallbacks {
     }
   }
 };
+// Just Works has no passkey callback. Key-distribution events are the
+// evidence of fresh pairing (including attempts to replace an old bond).
+// Encryption using the existing stored LTK does not distribute new keys.
+void pairingGap(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t*){
+  if(event==ESP_GAP_BLE_KEY_EVT&&connected&&!pairing.newPairing(millis()))rejectPeer();
+}
 void setup(){
   pinMode(BTN,INPUT_PULLUP);guard=xSemaphoreCreateMutex();
   encodingPrefsReady=encodingPrefs.begin("atom-mode",false);
   if(encodingPrefsReady){
     int saved=encodingPrefs.isKey("mode")?encodingPrefs.getUChar("mode",0):(encodingPrefs.getBool("hex",false)?1:0);
     encodingMode=(saved>=0&&saved<=2)?saved:0;
+    const char stored=char(encodingPrefs.getUChar("ime",'L'));if(at1::validImeMethod(stored))imeMethod=stored;
   }
   kb.begin();USB.begin();
   atpair::identityFromEspMac(ESP.getEfuseMac(),deviceUid,advName);
   BLEDevice::init(advName);BLEDevice::setMTU(517);
-  BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
+  BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT);
   BLEDevice::setSecurityCallbacks(new Security());
+  BLEDevice::setCustomGapHandler(pairingGap);
   auto security=new BLESecurity();
-  security->setStaticPIN(ATOM_PAIRING_PIN);security->setCapability(ESP_IO_CAP_OUT);
-  security->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
+  security->setCapability(ESP_IO_CAP_NONE);security->setKeySize(16);
+  security->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_BOND);
   security->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK|ESP_BLE_ID_KEY_MASK);
   security->setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK|ESP_BLE_ID_KEY_MASK);
   server=BLEDevice::createServer();server->setCallbacks(new Link());
   auto svc=server->createService(BLEUUID(SERVICE),36);
   ack=svc->createCharacteristic(ACK,BLECharacteristic::PROPERTY_READ);
-  ack->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  ack->setAccessPermissions(ESP_GATT_PERM_READ_ENCRYPTED);
   shortAck=svc->createCharacteristic(SHORT_ACK,BLECharacteristic::PROPERTY_READ);
-  shortAck->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  shortAck->setAccessPermissions(ESP_GATT_PERM_READ_ENCRYPTED);
   metric=svc->createCharacteristic(METRIC,BLECharacteristic::PROPERTY_READ);
-  metric->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  metric->setAccessPermissions(ESP_GATT_PERM_READ_ENCRYPTED);
   metric->setValue("METRIC|0|0|0|0|0|IDLE");
   encodingState=svc->createCharacteristic(ENCODING_STATE,BLECharacteristic::PROPERTY_READ);
-  encodingState->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  encodingState->setAccessPermissions(ESP_GATT_PERM_READ_ENCRYPTED);
   encodingState->setValue(at1::encodingStatus(encodingMode.load()));
   auto rx=svc->createCharacteristic(RX_UUID,BLECharacteristic::PROPERTY_WRITE);
-  rx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENC_MITM);rx->setCallbacks(new Receiver());
+  rx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);rx->setCallbacks(new Receiver());
   auto shortRx=svc->createCharacteristic(SHORT_RX,BLECharacteristic::PROPERTY_WRITE);
-  shortRx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENC_MITM);shortRx->setCallbacks(new ShortcutReceiver());
+  shortRx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);shortRx->setCallbacks(new ShortcutReceiver());
   // Append OTA attributes without changing the existing text protocol or identity.
   otaStatus=svc->createCharacteristic(OTA_STATUS,BLECharacteristic::PROPERTY_READ);
-  otaStatus->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  otaStatus->setAccessPermissions(ESP_GATT_PERM_READ_ENCRYPTED);
   auto otaWrite=svc->createCharacteristic(OTA_WRITE,BLECharacteristic::PROPERTY_WRITE);
-  otaWrite->setAccessPermissions(ESP_GATT_PERM_WRITE_ENC_MITM);otaWrite->setCallbacks(new OtaReceiver());
+  otaWrite->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);otaWrite->setCallbacks(new OtaReceiver());
   auto identity=svc->createCharacteristic(DEVICE_ID,BLECharacteristic::PROPERTY_READ);
-  identity->setAccessPermissions(ESP_GATT_PERM_READ_ENC_MITM);
+  identity->setAccessPermissions(ESP_GATT_PERM_READ_ENCRYPTED);
   char idValue[32];snprintf(idValue,sizeof idValue,"DEV|%s|%s",deviceUid,advName);identity->setValue(idValue);
   ota.setupStatus(millis());publishOta();
   resetText();svc->start();auto adv=BLEDevice::getAdvertising();
@@ -341,7 +374,7 @@ uint16_t typeText(bool shortcut,bool automatic=false){
   auto mayType=[&](){return (shortcut||!lost)&&digitalRead(BTN)&&(!automatic||bool(USB));};
   // Once for each accepted transfer, at every speed, never at boot/connect.
   if(!countChars||!mayType())return 0;
-  if(!at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);}))return 0;
+  if(!at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);},imeMethod.load()))return 0;
   for(;i<countChars&&mayType();++i){
     uint16_t u=buf[i];
     if(selected==3){
@@ -369,7 +402,7 @@ void publishMetric(int speed,uint16_t attempted,uint16_t total,uint32_t elapsed,
 void loop(){
   static int last=-1,lastEncoding=-1;static bool armed=false;
   xSemaphoreTake(guard,portMAX_DELAY);
-  if(lost.exchange(false)){if(source!=SHORTCUT)resetText();BLEDevice::startAdvertising();}
+  if(lost.exchange(false)){pendingImeTest={};if(source!=SHORTCUT)resetText();BLEDevice::startAdvertising();}
   // Expire the pairing window even if a central has connected but not authenticated.
   if(pairing.opened.load()&&!pairing.open(millis())){
     pairing.close();if(connected&&!authOk&&pairing.needsWindow())rejectPeer();
@@ -382,6 +415,19 @@ void loop(){
     // Never process text, change modes, or run USB HID while updating.
     if(ota.active())rgbLedWrite(LED,25,12,0);else idleLed();
     xSemaphoreGive(guard);last=-1;delay(10);return;
+  }
+  if(pendingImeTest.action=='T'){
+    const auto test=pendingImeTest;pendingImeTest={};
+    const int mode=encodingMode.load();
+    const bool can=state==3&&authOk&&connected&&!lost&&bool(USB)&&mode!=2;
+    xSemaphoreGive(guard);
+    const bool ok=can&&at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);},test.method);
+    xSemaphoreTake(guard,portMAX_DELAY);
+    if(authOk&&connected&&!lost){
+      char reply[48];snprintf(reply,sizeof reply,"IME|T|%c|%lu|%s",test.method,(unsigned long)test.id,ok?"OK":"ERR");
+      shortAck->setValue(reply);
+    }
+    state=0;xSemaphoreGive(guard);delay(10);return;
   }
   if((state==1||state==2)&&millis()-since>30000)resetText();
   int s=state;

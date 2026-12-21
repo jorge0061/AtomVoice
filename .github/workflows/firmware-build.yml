@@ -1,0 +1,44 @@
+name: Build unsigned AtomText
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/AtomText/**'
+      - 'firmware/prepare_public_key.py'
+      - 'firmware/distribution/public-key.pem'
+      - '.github/workflows/firmware-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02
+        with:
+          version: '1.2.2'
+      - name: Install pinned ESP32 core
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.2.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Host protocol tests
+        run: |
+          g++ -std=c++17 firmware/tests/protocol_test.cpp -o /tmp/protocol && /tmp/protocol
+          g++ -std=c++17 firmware/tests/ota_protocol_test.cpp -o /tmp/ota && /tmp/ota
+          g++ -std=c++17 firmware/tests/pairing_gate_test.cpp -o /tmp/pairing && /tmp/pairing
+      - name: Compile app-only image
+        run: |
+          python3 firmware/prepare_public_key.py
+          arduino-cli compile --fqbn 'esp32:esp32:esp32s3:USBMode=default,CDCOnBoot=default,PartitionScheme=min_spiffs' --output-dir build firmware/AtomText
+          test -s build/AtomText.ino.bin
+          sha256sum build/AtomText.ino.bin
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-atomtext-app
+          path: build/AtomText.ino.bin
+          if-no-files-found: error
+          retention-days: 7

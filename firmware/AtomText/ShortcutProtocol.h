@@ -39,16 +39,38 @@ constexpr unsigned IME_HOLD_MS = 100;
 constexpr unsigned IME_SETTLE_MS = 80;
 constexpr char FIRMWARE_VERSION[] = "VER|C124|OTA" ATOM_STRINGIFY(ATOM_OTA_BUILD);
 inline bool versionCommand(const uint8_t *p,size_t n){return n==11&&!memcmp(p,"CFG|VERSION",11);}
+// Persist one user-verified method. Never assume a toggle alone means OFF.
+// L=dedicated LANG2; N=Muhenkan; J=Kana then JIS toggle; U=Kana then US Alt+grave; 0=manual.
+inline bool validImeMethod(char m){return m=='L'||m=='N'||m=='J'||m=='U'||m=='0';}
+struct ImeCommand {char action=0,method=0;uint32_t id=0;};
+inline bool imeCommand(const uint8_t *p,size_t n,ImeCommand& out){
+  if(n!=16&&n!=18)return false;
+  if(memcmp(p,"CFG|IME|",8)||p[9]!='|')return false;
+  const char a=p[8];size_t start=10;char m=0;
+  if(a=='G'){if(n!=16)return false;}
+  else if(a=='T'||a=='S'){if(n!=18||p[11]!='|'||!validImeMethod(p[10])||(a=='T'&&p[10]=='0'))return false;m=p[10];start=12;}
+  else return false;
+  uint32_t id=0;for(size_t i=start;i<n;i++){if(p[i]<'0'||p[i]>'9')return false;id=id*10+p[i]-'0';}
+  if(id<100000)return false;
+  out={a,m,id};return true;
+}
 template<class Send, class Wait>
-inline bool prepareInput(int mode, Send send, Wait wait){
-  if(mode==2)return true; // Never issue a Windows input-mode key on Mac.
-  if(mode!=0&&mode!=1)return false;
-  const bool pressed=send(0,WIN_IME_OFF);
+inline bool imeKey(uint8_t mods,uint8_t key,Send send,Wait wait){
+  const bool pressed=send(mods,key);
   if(pressed)wait(IME_HOLD_MS);
-  const bool released=send(0,0); // Attempt release even if the press failed.
+  const bool released=send(0,0); // release even if press failed
   if(!pressed||!released)return false;
-  wait(IME_SETTLE_MS);
-  return true;
+  wait(IME_SETTLE_MS);return true;
+}
+template<class Send, class Wait>
+inline bool prepareInput(int mode, Send send, Wait wait,char method='L'){
+  if(mode==2)return true; // Never issue a Windows input-mode key on Mac.
+  if((mode!=0&&mode!=1)||!validImeMethod(method))return false;
+  if(method=='0')return true;
+  if(method=='L')return imeKey(0,WIN_IME_OFF,send,wait);
+  if(method=='N')return imeKey(0,0x8b,send,wait); // International5 (Muhenkan)
+  // Candidate only: validate from both ON and OFF before selecting.
+  return imeKey(0,0x88,send,wait)&&imeKey(method=='U'?0x04:0,0x35,send,wait);
 }
 // Non-ASCII Windows Alt-code HID keys. Hex starts with keypad plus (0x57).
 // Digits use the keypad; A-F use the main keyboard with Alt held.

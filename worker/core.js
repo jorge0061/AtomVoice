@@ -315,7 +315,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <p class="setting-help" id="currentDevice">未接続</p>
 <div id="deviceList" aria-label="登録済みのAtom"></div>
 <button id="newDevice" class="big">新しいAtomを登録</button>
-<p class="setting-help">新規ペアリングは、対応ファームウェアの本体ボタンを3秒長押しし、オレンジ点滅中（最大60秒）に行います。登録済みのAtomへの再接続には不要です。旧版は本体の受付制限・個体IDに未対応です。</p>
+<p class="setting-help">新規ペアリングは、対応ファームウェアの本体ボタンを3秒長押しし、オレンジ点滅中（最大60秒）に行います。OTA 1004以降はPIN入力不要。信頼できる場所で新規登録してください。旧版ではPINが必要です。登録済みのAtomへの再接続には不要です。旧版は本体の受付制限・個体IDに未対応です。</p>
 <button id="disconnectDevice" class="switch" hidden>接続を解除</button>
 <p id="deviceStatus" role="status"></p>
 </dialog>
@@ -370,20 +370,34 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <div class="setting-row"><label for="speed">PCへの打鍵速度</label><select id="speed"><option value="0">標準</option><option value="1">中速</option><option value="2">高速</option><option id="speedFastest" value="3" selected>最速</option></select></div>
 <p class="setting-help" id="deviceSettingsState"></p>
 <p class="setting-notice" id="settingsNotice" role="status" hidden></p>
+<details id="imePanel" class="settings-diagnostics"><summary>Windows IME OFFの検証</summary>
+<p class="setting-help" id="imeState" role="status">本体の接続後に確認できます。</p>
+<div id="imeControls" hidden>
+<label class="setting-label" for="imeMethod">試す方式</label>
+<select id="imeMethod" class="api-input"><option value="L">IME OFF専用キー（標準）</option><option value="N">無変換キー</option><option value="J">ひらがな → 半角／全角（JIS）</option><option value="U">ひらがな → Alt＋&#96;（US）</option><option value="0">手動でIMEをOFFにする</option></select>
+<p class="setting-help">PCのメモ帳を開き、①「あ」→「A」になること、②「A」から試しても「A」のままであることを確認してください。候補によっては記号が入力される場合があります。</p>
+<button id="imeTest" class="action" type="button">選択した方式をテスト</button>
+<label class="setting-row"><span>両方の状態で動作を確認した</span><input id="imeVerified" type="checkbox"></label>
+<button id="imeSave" class="big" type="button" disabled>この方式を本体に保存</button>
+</div>
+<p id="imeMessage" class="setting-help" role="status"></p>
+</details>
 </section>
 <section class="settings-group" aria-labelledby="otaTitle">
 <h3 id="otaTitle">Atom本体の更新</h3>
 <div class="setting-row"><span>ファームウェア</span><span id="otaVersion" role="status">Bluetooth接続後に確認</span></div>
-<div id="otaFileRow" hidden><p class="setting-help">試験用の署名済み .atomota ファイルを選択。更新は私物PC・電源で行ってください。</p><input id="otaFile" type="file" accept=".atomota" aria-label="更新ファイル"><button id="otaStart" class="big" disabled>本体を更新</button></div>
+<p id="otaReleaseState" class="setting-help" role="status">設定を開くと配信版を確認します。</p>
+<button id="otaInstall" class="big" type="button" hidden disabled>最新版に更新</button>
+<button id="otaCheck" class="action" type="button">更新を確認</button>
+<details id="otaFileRow" hidden class="settings-diagnostics"><summary>署名済みファイルから更新</summary><p class="setting-help">配信版を使えない場合のみ。私物PC・安定した電源で行ってください。</p><input id="otaFile" type="file" accept=".atomota" aria-label="更新ファイル"><button id="otaStart" class="big" disabled>本体を更新</button></details>
 <div id="otaConfirmRow" hidden><p class="setting-help">更新後5分以内に入力をテストして確認してください。未確認のままでは旧版に戻ります。</p><div class="row"><button id="otaRollback">旧版に戻す</button><button id="otaConfirm" class="big">動作確認済み</button></div></div>
 <progress id="otaProgress" max="100" value="0" style="width:100%" hidden></progress><button id="otaCancel" class="action" hidden>更新を中止</button><p class="setting-help" id="otaMessage" role="status"></p>
 </section>
 <section class="settings-group" aria-labelledby="diagnosticsTitle">
 <h3 id="diagnosticsTitle">接続と利用状況</h3>
 <div class="settings-stats"><span id="apiState">確認中</span><span id="cost">今月の概算 ¥0</span></div>
-<details class="settings-diagnostics"><summary>詳細・動作テスト</summary>
+<details class="settings-diagnostics"><summary>詳細</summary>
 <p class="setting-help" id="features"></p><div id="latency" class="mini">処理時間 —</div><div id="measure" class="mini" role="status" hidden></div>
-<a href="speech-check.html" class="action">音声認識・接続テスト</a>
 <p class="setting-help">AI処理では専用サーバーおよびOpenAIに音声・文章を送信します。実患者情報は入力しないでください。履歴はページ内のみです。</p>
 </details>
 </section>
@@ -437,6 +451,9 @@ let autoMode=false,autoEligible=false,autoTimer=null,lastInputAt=0,composing=fal
 let metricChar=null,metricReadInFlight=null,metricTimer=null,metricToken=0,stopAfterBlock=false;
 let buttonEncodingSupported=false,macEncodingSupported=false,encodingChar=null,encodingReadInFlight=null,encodingWatchTimer=null,encodingWatchToken=0;
 let otaInfo=null,otaPackage=null,otaStatusChar=null,otaWriteChar=null,otaBusy=false,otaCommitted=false,otaCancel=false;
+let otaRelease=null,otaReleaseState='idle',otaDownloadController=null;
+const IME_METHODS=['L','N','J','U','0'],IME_LABELS={L:'IME OFF専用キー',N:'無変換キー',J:'ひらがな → 半角／全角',U:'ひらがな → Alt＋グレーブ',0:'手動OFF'};
+let imeCurrent=null,imeTestMethod=null,imeTestCount=0;
 let micOnly=false,level=0,proofCost=0;
 // Device registry contains only browser IDs, device identities and display names.
 // Pairing keys remain with the Bluetooth stack; never stored or uploaded here.
@@ -739,6 +756,7 @@ function update(){
   for(const id of ['start','send','proof','referral','speed','encoding','autoSend','ble','workflowLive','workflowSummary','save'])$(id).disabled=true;
  }
  renderOta();
+ renderIme();
  renderConnection();
  scheduleNativeAuto();
 }
@@ -1072,7 +1090,7 @@ function prefs(){
  $('features').textContent='ブラウザの対応状況：マイク '+(navigator.mediaDevices?.getUserMedia?'○':'×')+' ／ WebRTC '+(window.RTCPeerConnection?'○':'×')+' ／ Bluetooth '+(navigator.bluetooth?'○':'×');
  $('settingsNotice').textContent='';$('settingsNotice').hidden=true;
  $('apiServer').value=serverURL;$('apiAccessCode').value='';$('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';$('apiSaveCode').checked=saveCodePreference;
- $('settings').showModal();watchButtonEncoding();update();
+ $('settings').showModal();watchButtonEncoding();update();void refreshRelease();void refreshIme();
 }
 function saveLocalPreferences(){
  settings.terms=String($('terms').value||'').slice(0,500);
@@ -1681,7 +1699,7 @@ function watchManual(baseline,total){
  }
  metricTimer=setTimeout(poll,350);
 }
-function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
+function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;imeCurrent=null;resetImeTest();if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
 async function detectCaps(){
  lineSupported=false;hexSupported=false;buttonEncodingSupported=false;macEncodingSupported=false;encodingReady=false;
  if(!shortRx||!shortAck)return;
@@ -1860,10 +1878,128 @@ function otaDataFrame(image,offset,length){
  frame[0]=2;new DataView(frame.buffer).setUint32(1,offset,true);frame.set(payload,5);return frame;
 }
 function otaStatusParse(s){const [tag,raw,mode,...rest]=s.split('|'),build=Number(raw);return tag==='V'&&!rest.length&&/^\d+$/.test(raw)&&Number.isSafeInteger(build)&&build>0&&['OK','PENDING'].includes(mode)?{build,pending:mode==='PENDING'}:null}
+// A console release is public, static and same-origin. It contains no private
+// device provisioning material. The device still enforces its signing trust root.
+function parseReleaseManifest(m){
+ if(!m||m.schema!==1||m.target!=='ATOMC124'||!Array.isArray(m.releases)||m.releases.length>16)throw Error('配信情報の形式が不正です');
+ const builds=new Set();let latest=null;
+ for(const r of m.releases){
+  if(!r||!Number.isSafeInteger(r.build)||r.build<1004||r.build>4294967295||builds.has(r.build)||r.file!=='AtomText-OTA'+r.build+'-C124.atomota'||!Number.isSafeInteger(r.bytes)||r.bytes<32768||r.bytes>0x1e0000+134||!/^[0-9a-f]{64}$/.test(r.sha256)||typeof r.notes!=='string'||r.notes.length>600)throw Error('配信情報の形式が不正です');
+  builds.add(r.build);if(!latest||r.build>latest.build)latest={build:r.build,file:r.file,bytes:r.bytes,sha256:r.sha256,notes:r.notes};
+ }
+ return latest;
+}
+async function boundedDownload(url,max,signal){
+ const r=await fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',signal});
+ if(!r.ok)throw Error('配信サーバーに接続できません（'+r.status+'）');
+ const len=Number(r.headers.get('content-length'));if(len>max)throw Error('配信ファイルが大きすぎます');
+ if(!r.body?.getReader){const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>max)throw Error('配信ファイルが大きすぎます');return bytes}
+ const reader=r.body.getReader(),parts=[];let size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error('配信ファイルが大きすぎます');parts.push(value)}}
+ finally{try{await reader.cancel()}catch{}}
+ const out=new Uint8Array(size);let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length}return out
+}
+async function refreshRelease(){
+ if(otaReleaseState==='loading'||otaBusy)return;
+ otaReleaseState='loading';otaRelease=null;renderOta();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+ try{const data=await boundedDownload('/firmware/releases.json',16384,controller.signal);otaRelease=parseReleaseManifest(JSON.parse(new TextDecoder().decode(data)));otaReleaseState='ready'}
+ catch{otaReleaseState='error'}finally{clearTimeout(timer);renderOta()}
+}
+async function checkedReleasePackage(bytes,release,current){
+ if(bytes.length!==release.bytes||!window.crypto?.subtle)throw Error('配信ファイルの検証ができません');
+ const digest=async data=>new Uint8Array(await window.crypto.subtle.digest('SHA-256',data));
+ const hash=Array.from(await digest(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+ if(hash!==release.sha256)throw Error('配信ファイルのハッシュが一致しません');
+ const pack=parseOtaPackage(bytes,current);
+ if(pack.build!==release.build||(await digest(pack.image)).some((b,i)=>b!==pack.digest[i]))throw Error('配信ファイルのバージョンまたは内容が不正です');
+ return pack;
+}
+function resetImeTest(){imeTestMethod=null;imeTestCount=0;$('imeVerified').checked=false;$('imeMessage').textContent=''}
+function imeAvailable(){return !!(otaInfo?.build>=1004&&shortRx&&shortAck&&device?.gatt?.connected&&encodingReady&&settings.encoding!=='M')}
+function renderIme(){
+ const connected=!!shortRx&&!!device?.gatt?.connected,available=imeAvailable(),busy=deviceBusy();
+ $('imeControls').hidden=!available;
+ $('imeState').textContent=!connected?'Bluetooth接続後に確認できます。':settings.encoding==='M'?'Mac Unicode設定ではWindows用IME操作は行いません。':!otaInfo||otaInfo.build<1004?'候補の検証にはOTA 1004以降が必要です。現在の本体はIME OFF専用キーを使用します。':imeCurrent?'現在：'+IME_LABELS[imeCurrent]:'本体の設定を確認中、または未取得です。';
+ const method=$('imeMethod').value,verified=imeTestMethod===method&&imeTestCount>=2;
+ $('imeMethod').disabled=!available||busy;
+ $('imeTest').disabled=!available||busy||!IME_METHODS.includes(method)||method==='0';
+ $('imeVerified').disabled=!available||busy||!verified||method==='0';
+ $('imeSave').disabled=!available||busy||!IME_METHODS.includes(method)||(method!=='0'&&(!verified||!$('imeVerified').checked));
+}
+async function imeRequest(action,method=''){
+ if(!imeAvailable()||deviceBusy())throw Error('本体接続とWindows入力方式を確認してください');
+ const selected=device,ch=shortRx,st=shortAck,id=freshId();
+ speedBusy=true;stopEncodingWatch();stopMetricWatch();update();
+ try{
+  await encodingReadInFlight;await metricReadInFlight;
+  const before=await ack.readValue();if(before.byteLength&&before.getUint8(0)===3)throw Error('本体に未入力の文章があります');
+  if(device!==selected||!selected.gatt.connected)throw Error('接続が変わりました');
+  await writeString(ch,'CFG|IME|'+action+'|'+(method?method+'|':'')+id);
+  const deadline=performance.now()+5000;
+  do{
+   if(device!==selected||!selected.gatt.connected)throw Error('Bluetooth接続が切れました');
+   const reply=await readString(st),parts=reply.split('|');
+   if(device!==selected||!selected.gatt.connected)throw Error('Bluetooth接続が切れました');
+   if(parts.length===5&&parts[0]==='IME'&&parts[1]===action&&IME_METHODS.includes(parts[2])&&(!method||parts[2]===method)&&parts[3]===String(id)){
+    if(parts[4]==='OK')return parts[2];if(parts[4]==='ERR')throw Error('本体がキー操作を実行できません');
+   }
+   await sleep(100);
+  }while(performance.now()<deadline);
+  throw Error('本体の応答を確認できません');
+ }finally{speedBusy=false;if($('settings').open)watchButtonEncoding();update()}
+}
+async function refreshIme(){
+ if(!imeAvailable()||deviceBusy())return;
+ try{imeCurrent=await imeRequest('G');$('imeMethod').value=imeCurrent;resetImeTest()}catch(e){$('imeMessage').textContent=e.message}
+ renderIme();
+}
+$('imePanel').addEventListener('toggle',()=>{if($('imePanel').open&&!imeCurrent)void refreshIme()});
+$('imeMethod').onchange=()=>{resetImeTest();renderIme()};
+$('imeVerified').onchange=renderIme;
+$('imeTest').onclick=async()=>{
+ if($('imeTest').disabled)return;
+ const method=$('imeMethod').value;
+ try{
+  if(await imeRequest('T',method)!==method)throw Error('キーを確認できません');
+  if(imeTestMethod!==method){imeTestMethod=method;imeTestCount=0}
+  imeTestCount++;$('imeVerified').checked=false;
+  $('imeMessage').textContent=imeTestCount>=2?'キー信号を2回送信しました。PCが両方ともAになったか確認してください。':'キー信号を送信しました。PCの表示を確認し、Aの状態からもう一度テストしてください。';
+ }catch(e){resetImeTest();$('imeMessage').textContent=e.message}
+ renderIme();
+};
+$('imeSave').onclick=async()=>{
+ if($('imeSave').disabled)return;
+ const method=$('imeMethod').value;
+ try{imeCurrent=await imeRequest('S',method);resetImeTest();$('imeMessage').textContent='本体に保存しました。'+IME_LABELS[imeCurrent]}
+ catch(e){$('imeMessage').textContent=e.message}renderIme();
+};
+$('otaCheck').onclick=()=>void refreshRelease();
+$('otaInstall').onclick=async()=>{
+ if($('otaInstall').disabled||!otaRelease||!otaInfo)return;
+ const release=otaRelease,selected=device,current=otaInfo.build;
+ otaBusy=true;writing=true;otaCommitted=false;otaCancel=false;otaPackage=null;
+ const controller=new AbortController();otaDownloadController=controller;
+ const timer=setTimeout(()=>controller.abort(),40000);otaNote('更新ファイルを取得・検証中…');update();
+ try{
+  const bytes=await boundedDownload('/firmware/'+release.file,release.bytes,controller.signal);
+  const pack=await checkedReleasePackage(bytes,release,current);
+  if(otaCancel||device!==selected||!selected?.gatt?.connected||otaInfo?.build!==current)throw Error('接続が変わったか更新が中止されました');
+  otaPackage=pack;
+ }catch(e){otaNote('更新ファイルを取得できませんでした。'+(e.message||''));otaPackage=null}
+ finally{clearTimeout(timer);otaDownloadController=null;writing=false;otaBusy=false;update()}
+ if(otaPackage)await startOta();
+};
 function renderOta(){
  const connected=!!otaStatusChar&&!!otaWriteChar&&!!device?.gatt?.connected;
  $('otaVersion').textContent=connected&&otaInfo?'OTA '+otaInfo.build+(otaInfo.pending?'（動作確認待ち）':''):connected?'確認中…':rx?'USB初回移行が必要':'Bluetooth接続後に確認';
  $('otaFileRow').hidden=!connected||!otaInfo||otaInfo.pending;
+ const available=!!(connected&&otaInfo&&!otaInfo.pending&&otaRelease&&otaRelease.build>otaInfo.build);
+ $('otaReleaseState').textContent=otaReleaseState==='loading'?'最新版を確認中…':otaReleaseState==='error'?'配信情報を取得できません。再確認してください。':otaReleaseState==='idle'?'設定を開くと配信版を確認します。':!otaRelease?'配信中の更新はありません。':!otaInfo?'配信版 OTA '+otaRelease.build+'（本体接続後に確認）':otaInfo.pending?'更新後の動作確認が必要です。':available?'OTA '+otaRelease.build+' が利用できます。'+(otaRelease.notes?' '+otaRelease.notes:''):'現在の本体は最新版です。';
+ $('otaInstall').hidden=!available;
+ $('otaInstall').disabled=!available||deviceBusy()||otaReleaseState!=='ready';
+ $('otaInstall').textContent=available?'OTA '+otaRelease.build+' に更新':'最新版に更新';
+ $('otaCheck').disabled=otaBusy||otaReleaseState==='loading';
  $('otaConfirmRow').hidden=!connected||!otaInfo?.pending;
  $('otaFile').disabled=otaBusy||writing||speedBusy||bleConnecting||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending();
  $('otaStart').disabled=$('otaFile').disabled||!otaPackage||!connected;
@@ -1911,7 +2047,7 @@ async function otaReconnect(selected,target){
  otaNote('自動再接続できませんでした。ペアリングは削除せず、まず通常のBluetooth接続から再接続を試してください。');
  return false;
 }
-$('otaStart').onclick=async()=>{
+async function startOta(){
  if(!otaPackage||!otaInfo||otaBusy||writing||speedBusy||bleConnecting||recording||starting||finishing||pending||scheduler.busy||liveWorkPending())return;
  const pack=otaPackage,ch=otaWriteChar,st=otaStatusChar,selected=device;
  if(!ch||!st||!selected?.gatt?.connected)return;
@@ -1958,8 +2094,9 @@ $('otaStart').onclick=async()=>{
   // Allow the connection routine to apply speed settings, while otaBusy itself prevents new operations.
   writing=false;await otaReconnect(selected,pack.build);otaBusy=false;otaCommitted=false;update();
  }else if(selected.gatt.connected){await refreshOta();watchButtonEncoding()}
-};
-$('otaCancel').onclick=()=>{otaCancel=true;otaNote('中止処理中…')};
+}
+$('otaStart').onclick=startOta;
+$('otaCancel').onclick=()=>{otaCancel=true;otaDownloadController?.abort();otaNote('中止処理中…')};
 $('otaConfirm').onclick=async()=>{
  if(!otaInfo?.pending||otaBusy||writing||speedBusy||recording||starting||finishing||pending||liveWorkPending())return;
  if(!confirm('Windows/Macの入力とBluetooth接続を確認しましたか？ この版を確定します。'))return;
@@ -2077,150 +2214,3 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){
 window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
 window.addEventListener('pagehide',()=>{if(liveMode){liveStopAuto();liveSession?.close();liveRows.length=0;}stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
 </script></body></html>`;
-
-export const speechCheckView=String.raw`<!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f5f6f3"><title>Atom Voice — 音声APIテスト</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#192c34;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif}
-main{max-width:620px;margin:auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom))}
-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}h1{font-size:23px;margin:0;letter-spacing:-.5px}h2{font-size:17px;margin:0 0 8px}a{color:#146c57;text-decoration:none;font-weight:600}
-section{background:#fff;border:1px solid #dfe5e1;border-radius:18px;padding:15px;margin:10px 0}p{margin:6px 0 12px}.muted{font-size:14px;color:#526761}
-button{background:#174c45;color:white;border:0;border-radius:11px;min-height:48px;padding:10px 12px;font:600 16px inherit;font-family:inherit;font-size:16px;font-weight:600;touch-action:manipulation;cursor:pointer}
-button.secondary{background:#e5eee8;color:#174c45}button:disabled{opacity:.42}button:focus-visible{outline:2px solid #32a58e;outline-offset:2px}
-.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.data{margin:0;padding:0;list-style:none}.data li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #edf1ee}.data li:last-child{border:0}.data strong{text-align:right;font-size:14px;max-width:57%;overflow-wrap:anywhere}
-.ok{color:#176649}.bad{color:#9c402c}.wait{color:#526761}.transcript{min-height:52px;background:#f1f6f2;border-radius:11px;padding:9px 11px;white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0 10px}.placeholder{color:#70847b}
-.log{font:13px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:170px;overflow:auto;background:#f1f6f2;padding:9px;border-radius:10px}
-#report{width:100%;min-height:180px;font:13px/1.5 ui-monospace,monospace;border:1px solid #dfe5e1;border-radius:10px;padding:10px;resize:vertical}
-meter{width:100%;height:23px}#copyReport{width:100%}
-</style></head><body><main>
-<header><h1>音声APIテスト</h1><a href="/">Atom Voice</a></header>
-<p class="muted">ATOMへの送信は行いません。架空の文章のみ使用してください。Web Speechの処理先はブラウザ・OSに依存します。</p>
-<section><h2>APIの検出</h2><ul class="data">
-<li>SpeechRecognition<strong id="speechApi"></strong></li><li>getUserMedia<strong id="micApi"></strong></li><li>WebRTC<strong id="rtcApi"></strong></li><li>Web Bluetooth<strong id="bleApi"></strong></li><li>端末内認識オプション<strong id="localApi"></strong></li></ul></section>
-<section><h2>1. Web Speech 動作テスト</h2>
-<p>開始後、「今日は晴れです」と話して2〜3秒待ち、続けて「明日は雨です」と話してください。途中で停止ボタンを押さず、2文目が出るか確認してから停止します。</p>
-<div class="actions"><button id="startSpeech">認識を開始</button><button id="stopSpeech" class="secondary" disabled>停止</button></div>
-<ul class="data"><li>認識状態<strong id="speechState">未実施</strong></li><li>interimResults<strong id="interimState">未実施</strong></li><li>final（確定）<strong id="finalState">0件</strong></li><li>continuous（同じ開始内）<strong id="continuousState">未実施</strong></li><li>エラー<strong id="speechError">なし</strong></li></ul>
-<p class="muted">確定済み</p><div id="finalText" class="transcript placeholder">まだありません</div>
-<p class="muted">認識途中</p><div id="interimText" class="transcript placeholder">まだありません</div>
-<details><summary>イベントログ（経過時間）</summary><pre id="events" class="log"></pre></details>
-</section>
-<section><h2>2. マイク取得テスト</h2><p class="muted">getUserMediaでマイクを使い、音量を6秒間測ります。このテストでは音声データをネットへ送信せず、保存しません。</p>
-<div class="actions"><button id="startMic">マイクをテスト</button><button id="stopMic" class="secondary" disabled>停止</button></div>
-<meter id="volume" min="0" max="100" value="0" aria-label="マイク音量"></meter>
-<ul class="data"><li>マイク<strong id="micState">未実施</strong></li><li>音声レベル検出<strong id="levelState">未実施</strong></li><li>WebRTC接続準備<strong id="rtcState">未実施</strong></li></ul>
-</section>
-<section><h2>結果</h2><p class="muted">下の結果をコピーしてChatGPTに送ってください。認識された文章自体は含めません。</p><textarea id="report" readonly aria-label="診断結果"></textarea><button id="copyReport">結果をコピー</button><p id="copied" role="status" class="muted"></p></section>
-</main><script>
-const $=id=>document.getElementById(id);
-const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-const Audio=window.AudioContext||window.webkitAudioContext;
-const features={speech:!!Recognition,mic:!!navigator.mediaDevices?.getUserMedia,rtc:!!window.RTCPeerConnection,ble:!!navigator.bluetooth,secure:window.isSecureContext};
-let localOption=false;
-try{localOption=!!Recognition&&('processLocally' in Recognition.prototype)}catch{}
-const label=(id,ok)=>{$(id).textContent=ok?'検出':'なし';$(id).className=ok?'ok':'bad'};
-label('speechApi',features.speech);label('micApi',features.mic);label('rtcApi',features.rtc);label('bleApi',features.ble);label('localApi',localOption);
-let recognition=null,speechTimer=null,endTimer=null,startedAt=0,speechRunning=false,micRunning=false,stopRequested=false;
-let results=new Map(),speech={started:false,audio:false,interim:0,finalBeforeStop:0,finalTotal:0,ended:false,automaticEnd:false,error:'',firstInterimMs:null,firstFinalMs:null,configuredContinuous:null,configuredInterim:null},events=[];
-let mic={state:'未実施',peak:0,measured:false,rtc:'未実施'},micStream=null,audioContext=null,rtcProbe=null,micTimer=null,micTick=null,micGeneration=0;
-function render(){
- $('startSpeech').disabled=!features.speech||speechRunning||micRunning;
- $('stopSpeech').disabled=!speechRunning||stopRequested;
- $('startMic').disabled=!features.mic||speechRunning||micRunning;$('stopMic').disabled=!micRunning;
- $('interimState').textContent=speech.interim?speech.interim+'イベント（検出）':speech.started?'まだ検出なし':'未実施';
- $('finalState').textContent=speech.finalTotal+'件';
- const continuous=speech.finalBeforeStop>=2?'成功：停止前に複数final':speech.ended?(speech.automaticEnd?'自動終了（継続未確認）':'未確認：2文以上を試す'):'確認中';
- $('continuousState').textContent=speechRunning||speech.ended?continuous:'未実施';
- $('continuousState').className=speech.finalBeforeStop>=2?'ok':'wait';
- $('speechError').textContent=speech.error||'なし';
- const list=[...results].sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
- for(const [id,text] of [['finalText',list.filter(x=>x.final).map(x=>x.text).join('\n')],['interimText',list.filter(x=>!x.final).map(x=>x.text).join('\n')]]){
-  $(id).textContent=text||'まだありません';$(id).classList.toggle('placeholder',!text)
- }
- $('events').textContent=events.join('\n');
- $('micState').textContent=mic.state;$('levelState').textContent=mic.measured?'検出 '+mic.peak.toFixed(3):micRunning?'測定中':'未確認';$('rtcState').textContent=mic.rtc;
- $('report').value=[
-  'Atom Voice 音声API診断',navigator.userAgent,
-  'secure='+features.secure+' / speech='+features.speech+' / mic='+features.mic+' / rtc='+features.rtc+' / bluetooth='+features.ble+' / processLocally='+localOption,
-  'started='+speech.started+' / audioStart='+speech.audio+' / requestedContinuous='+speech.configuredContinuous+' / requestedInterim='+speech.configuredInterim,
-  'interimEvents='+speech.interim+' / finalTotal='+speech.finalTotal+' / finalBeforeStop='+speech.finalBeforeStop,
-  'ended='+speech.ended+' / automaticEnd='+speech.automaticEnd+' / error='+(speech.error||'none'),
-  'firstInterimMs='+(speech.firstInterimMs??'-')+' / firstFinalMs='+(speech.firstFinalMs??'-'),
-  'mic='+mic.state+' / peakRMS='+mic.peak.toFixed(3)+' / rtcOffer='+mic.rtc,
-  'events:',...events
- ].join('\n');
-}
-function log(s){events.push(Math.round(performance.now()-startedAt)+'ms '+s);if(events.length>150)events.shift();render()}
-function finishSpeech(reason){
- clearTimeout(speechTimer);clearTimeout(endTimer);const r=recognition;recognition=null;speechRunning=false;speech.ended=true;speech.automaticEnd=!stopRequested;
- try{r?.abort()}catch{}$('speechState').textContent=reason;render();
-}
-function startSpeech(){
- if(!Recognition||speechRunning||micRunning)return;
- results.clear();events=[];speech={started:false,audio:false,interim:0,finalBeforeStop:0,finalTotal:0,ended:false,automaticEnd:false,error:'',firstInterimMs:null,firstFinalMs:null,configuredContinuous:null,configuredInterim:null};
- stopRequested=false;speechRunning=true;startedAt=performance.now();$('speechState').textContent='開始待ち';
- try{
-  const r=new Recognition();recognition=r;
-  r.lang='ja-JP';r.continuous=true;r.interimResults=true;r.maxAlternatives=1;
-  speech.configuredContinuous=r.continuous;speech.configuredInterim=r.interimResults;
-  const active=()=>recognition===r;
-  r.onstart=()=>{if(!active())return;speech.started=true;$('speechState').textContent='認識中';clearTimeout(speechTimer);speechTimer=setTimeout(stopSpeech,60000);log('start')};
-  for(const ev of ['audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch'])r['on'+ev]=()=>{if(!active())return;if(ev==='audiostart')speech.audio=true;log(ev)};
-  r.onresult=e=>{
-   if(!active())return;
-   let interim=false;
-   // Results are cumulative; a stable result index identifies the final,
-   // not the spelling of the utterance. Repeated callbacks cannot add it twice.
-   for(let i=e.resultIndex;i<e.results.length;i++){
-    const v=e.results[i],text=v[0]?.transcript||'',old=results.get(i);
-    if(old?.final)continue;
-    results.set(i,{text,final:!!v.isFinal});
-    if(v.isFinal){speech.finalTotal++;if(!stopRequested)speech.finalBeforeStop++;if(speech.firstFinalMs===null)speech.firstFinalMs=Math.round(performance.now()-startedAt);log('final index='+i)}
-    else interim=true;
-   }
-   for(const [i,v] of results)if(i>=e.results.length&&!v.final)results.delete(i);
-   if(interim){speech.interim++;if(speech.firstInterimMs===null)speech.firstInterimMs=Math.round(performance.now()-startedAt);log('interim resultIndex='+e.resultIndex)}
-   render();
-  };
-  r.onerror=e=>{if(!active())return;speech.error=String(e.error||'unknown');log('error '+speech.error);finishSpeech('エラー')};
-  r.onend=()=>{if(!active())return;log('end');finishSpeech(stopRequested?'停止済み':'自動終了')};
-  speechTimer=setTimeout(()=>{if(!speech.started){speech.error='start-timeout';log('start-timeout');finishSpeech('タイムアウト')}},15000);
-  r.start();
- }catch(e){speech.error=e.name||'start-error';log('error '+speech.error);finishSpeech('開始失敗')}
- render();
-}
-function stopSpeech(){if(!recognition||!speechRunning||stopRequested)return;stopRequested=true;clearTimeout(speechTimer);$('speechState').textContent='停止処理中';log('stop requested');try{recognition.stop();endTimer=setTimeout(()=>finishSpeech('停止タイムアウト'),5000)}catch{finishSpeech('停止済み')}}
-function finishMic(g,state){
- if(g!==micGeneration)return;micGeneration++;clearTimeout(micTimer);clearInterval(micTick);
- try{rtcProbe?.close()}catch{}try{audioContext?.close()?.catch(()=>{})}catch{}micStream?.getTracks().forEach(t=>t.stop());rtcProbe=audioContext=micStream=null;micRunning=false;mic.state=state||mic.state;$('volume').value=0;render();
-}
-async function startMic(){
- if(!features.mic||speechRunning||micRunning)return;
- const g=++micGeneration;micRunning=true;mic={state:'許可待ち',peak:0,measured:false,rtc:'未実施'};render();
- micTimer=setTimeout(()=>finishMic(g,'許可タイムアウト'),30000);
- try{
-  // Keep AudioContext creation in the user gesture where possible.
-  if(Audio){try{audioContext=new Audio();audioContext.resume().catch(()=>{})}catch{audioContext=null}}
-  const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
-  if(g!==micGeneration){stream.getTracks().forEach(t=>t.stop());return}
-  micStream=stream;clearTimeout(micTimer);mic.state='取得成功';
-  if(audioContext){try{
-   const analyser=audioContext.createAnalyser();analyser.fftSize=1024;audioContext.createMediaStreamSource(stream).connect(analyser);
-   const data=new Float32Array(analyser.fftSize);
-   micTick=setInterval(()=>{if(g!==micGeneration)return;analyser.getFloatTimeDomainData(data);const rms=Math.sqrt(data.reduce((s,x)=>s+x*x,0)/data.length);mic.peak=Math.max(rms,mic.peak);mic.measured=mic.peak>.005;$('volume').value=Math.min(100,rms*1000);render()},120)
-  }catch{}}
-  if(features.rtc){
-   mic.rtc='確認中';
-   // Create an SDP offer only; no local/remote description, ICE or remote audio transmission.
-   try{rtcProbe=new RTCPeerConnection({iceServers:[]});rtcProbe.addTrack(stream.getAudioTracks()[0],stream);rtcProbe.createOffer().then(offer=>{if(g===micGeneration){mic.rtc=offer.sdp?'SDP生成成功（通信未テスト）':'SDPなし';render()}}).catch(e=>{if(g===micGeneration){mic.rtc=e.name||'生成失敗';render()}})}catch(e){mic.rtc=e.name||'生成失敗'}
-  }else mic.rtc='非対応';
-  micTimer=setTimeout(()=>finishMic(g),6000);render();
- }catch(e){finishMic(g,e.name||'取得失敗')}
-}
-$('startSpeech').onclick=startSpeech;$('stopSpeech').onclick=stopSpeech;$('startMic').onclick=startMic;$('stopMic').onclick=()=>finishMic(micGeneration,mic.state==='取得成功'?'取得成功（手動停止）':'手動停止');
-$('copyReport').onclick=async()=>{try{await navigator.clipboard.writeText($('report').value);$('copied').textContent='コピーしました'}catch{$('report').focus();$('report').select();$('copied').textContent='長押ししてコピーしてください'}};
-window.addEventListener('pagehide',()=>{if(speechRunning){stopRequested=true;finishSpeech('ページ終了')}if(micRunning)finishMic(micGeneration,'ページ終了')});
-render();
-</script></body></html>`;
-
-
