@@ -1,1 +1,13 @@
-{"schema":1,"target":"ATOMC124","releases":[]}
+{
+  "schema": 1,
+  "target": "ATOMC124",
+  "releases": [
+    {
+      "build": 1004,
+      "file": "AtomText-OTA1004-C124.atomota",
+      "bytes": 1037181,
+      "sha256": "726ad1f3abeebb04350fca186e384ad6e32eff919e3d0b5a7ac9eb3104ce6f61",
+      "notes": "IME OFFの検証・保存、PIN不要のペアリング。実機で入力と再接続をご確認ください。"
+    }
+  ]
+}

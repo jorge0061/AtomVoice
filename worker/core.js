@@ -451,7 +451,8 @@ let autoMode=false,autoEligible=false,autoTimer=null,lastInputAt=0,composing=fal
 let metricChar=null,metricReadInFlight=null,metricTimer=null,metricToken=0,stopAfterBlock=false;
 let buttonEncodingSupported=false,macEncodingSupported=false,encodingChar=null,encodingReadInFlight=null,encodingWatchTimer=null,encodingWatchToken=0;
 let otaInfo=null,otaPackage=null,otaStatusChar=null,otaWriteChar=null,otaBusy=false,otaCommitted=false,otaCancel=false;
-let otaRelease=null,otaReleaseState='idle',otaDownloadController=null;
+let otaRelease=null,otaReleaseState='idle',otaDownloadController=null,otaReleasePromise=null;
+const promptedOtaReleases=new Set();
 const IME_METHODS=['L','N','J','U','0'],IME_LABELS={L:'IME OFF専用キー',N:'無変換キー',J:'ひらがな → 半角／全角',U:'ひらがな → Alt＋グレーブ',0:'手動OFF'};
 let imeCurrent=null,imeTestMethod=null,imeTestCount=0;
 let micOnly=false,level=0,proofCost=0;
@@ -1083,14 +1084,14 @@ $('blue').href='bluefy://open?url='+location.host+location.pathname;
 function clearDraft(){autoEligible=false;cloudWarnings=[];field.value='';if(isNative())nativeChanged();$('before').textContent='';$('diff').hidden=true;update()}
 $('clear').onclick=()=>{clearDraft();message('');};
 $('copy').onclick=async()=>{if($('copy').disabled)return;try{await navigator.clipboard.writeText(currentOutput(true));message('コピーしました')}catch{const el=nativeProofSelected()?$('corrected'):field;el.focus();el.select();message('選択した文字をコピーしてください')}};
-function prefs(){
+function prefs(skipRelease=false){
  if($('pref').disabled)return;
  $('holdProof').value=settings.holdProof?'on':'off';
  $('terms').value=settings.terms;$('delay').value=settings.delay;$('pause').value=String(settings.pause);$('idleStop').value=String(settings.idleStop);$('proofModel').value=settings.proofModel==='gpt-5.4'?'gpt-5.4':'gpt-5.4-mini';
  $('features').textContent='ブラウザの対応状況：マイク '+(navigator.mediaDevices?.getUserMedia?'○':'×')+' ／ WebRTC '+(window.RTCPeerConnection?'○':'×')+' ／ Bluetooth '+(navigator.bluetooth?'○':'×');
  $('settingsNotice').textContent='';$('settingsNotice').hidden=true;
  $('apiServer').value=serverURL;$('apiAccessCode').value='';$('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';$('apiSaveCode').checked=saveCodePreference;
- $('settings').showModal();watchButtonEncoding();update();void refreshRelease();void refreshIme();
+ $('settings').showModal();watchButtonEncoding();update();if(skipRelease!==true)void refreshRelease();void refreshIme();
 }
 function saveLocalPreferences(){
  settings.terms=String($('terms').value||'').slice(0,500);
@@ -1100,7 +1101,7 @@ function saveLocalPreferences(){
  settings.proofModel=$('proofModel').value==='gpt-5.4'?'gpt-5.4':'gpt-5.4-mini';
  settings.nativeVersion=1;settings.holdProof=$('holdProof').value==='on';saveSettings();syncProofMode();update();
 }
-$('pref').onclick=prefs;
+$('pref').onclick=()=>prefs();
 $('settings').addEventListener('close',stopEncodingWatch);
 $('settings').addEventListener('cancel',e=>{if(otaBusy)e.preventDefault()});
 for(const id of ['holdProof','delay','pause','idleStop','proofModel','terms'])$(id).onchange=saveLocalPreferences;
@@ -1855,7 +1856,7 @@ async function chooseDevice(expected=null){
    if(cached&&expected){knownDeviceObjects.delete(expected.id);failedCachedDeviceIds.add(expected.id);retryServiceOnlyIds.add(expected.id);connectionStatus('保存済みのBluetooth接続を再取得します。もう一度同じAtomを選んでください。')}
    else if(expected?.uid&&!attempting&&e?.name==='NotFoundError'&&!retryServiceOnlyIds.has(expected.id)){retryServiceOnlyIds.add(expected.id);connectionStatus('接続先が見つかりませんでした。もう一度選ぶと名称で絞らず検索します。個体IDは確認します。')}
    else connectionStatus(e?.name==='NotFoundError'?'接続先が選択されませんでした':(e?.message||'接続できませんでした'));
- }finally{bleConnecting=false;update()}
+ }finally{bleConnecting=false;update();if(attempting&&device===attempting&&activeDeviceRecord&&attempting.gatt.connected)void maybePromptUpdate(attempting)}
 }
 $('ble').onclick=()=>{
  if(deviceBusy())return;
@@ -1899,12 +1900,28 @@ async function boundedDownload(url,max,signal){
  finally{try{await reader.cancel()}catch{}}
  const out=new Uint8Array(size);let offset=0;for(const part of parts){out.set(part,offset);offset+=part.length}return out
 }
-async function refreshRelease(){
- if(otaReleaseState==='loading'||otaBusy)return;
+function refreshRelease(){
+ if(otaReleasePromise)return otaReleasePromise;
+ if(otaBusy)return Promise.resolve();
  otaReleaseState='loading';otaRelease=null;renderOta();
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
- try{const data=await boundedDownload('/firmware/releases.json',16384,controller.signal);otaRelease=parseReleaseManifest(JSON.parse(new TextDecoder().decode(data)));otaReleaseState='ready'}
- catch{otaReleaseState='error'}finally{clearTimeout(timer);renderOta()}
+ const task=(async()=>{
+  try{const data=await boundedDownload('/firmware/releases.json',16384,controller.signal);otaRelease=parseReleaseManifest(JSON.parse(new TextDecoder().decode(data)));otaReleaseState='ready'}
+  catch{otaReleaseState='error'}finally{clearTimeout(timer);renderOta()}
+ })();
+ otaReleasePromise=task;
+ return task.finally(()=>{if(otaReleasePromise===task)otaReleasePromise=null});
+}
+async function maybePromptUpdate(selected){
+ if(!otaInfo||otaInfo.pending||otaBusy)return;
+ await refreshRelease();
+ if(device!==selected||!selected.gatt.connected||!otaInfo||otaInfo.pending||!otaRelease||otaRelease.build<=otaInfo.build)return;
+ const key=(activeDeviceRecord?.uid||selected.id)+':'+otaRelease.build;
+ if(promptedOtaReleases.has(key)||document.hidden)return;
+ if($('settings').open){promptedOtaReleases.add(key);return}
+ // Never interrupt a started recording, text transmission or another dialog.
+ if(deviceBusy()||document.querySelector('dialog[open]')||$('pref').disabled)return;
+ promptedOtaReleases.add(key);prefs(true);$('otaTitle').scrollIntoView?.({block:'start'});
 }
 async function checkedReleasePackage(bytes,release,current){
  if(bytes.length!==release.bytes||!window.crypto?.subtle)throw Error('配信ファイルの検証ができません');

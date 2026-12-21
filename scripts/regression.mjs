@@ -879,6 +879,7 @@ const packageHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256'
 assert.equal((await releaseFns.checkedReleasePackage(packageBytes,{...testRelease,sha256:packageHash},1003)).build,1004);
 await assert.rejects(releaseFns.checkedReleasePackage(packageBytes,testRelease,1003));
 await assert.rejects(releaseFns.checkedReleasePackage(packageBytes,{...testRelease,sha256:packageHash},1004));
+assert.match(client,/void maybePromptUpdate\(attempting\)/);assert.match(client,/promptedOtaReleases.add\(key\);prefs\(true\)/);
 assert.match(html,/id="otaInstall"/);assert.match(html,/id="imeTest"/);assert.match(html,/id="imeVerified"/);
 assert.match(client,/fetch\(url,\{cache:'no-store',credentials:'omit',redirect:'error'/);
 console.log('Console OTA manifest validation, strict file names, explicit update and IME controls passed.');
@@ -959,3 +960,16 @@ assert(imeAtom.writes.filter(x=>typeof x==='string'&&x.startsWith('CFG|IME|T|N|'
 assert(imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|S|N|')));
 assert(!imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('AT2|')));
 console.log('IME candidate tests, two tests + explicit confirmation, authenticated persistence and no text transmission passed.');
+
+// A newer release opens settings once per device/build, but does not start
+// transfer; old, pending, disconnected and busy devices never auto-open.
+const promptSource=client.slice(client.indexOf('async function maybePromptUpdate('),client.indexOf('async function checkedReleasePackage('));
+const promptMock=new Function('source','return new Function("deps",source)')(
+ 'let {device,otaInfo,otaRelease,activeDeviceRecord,document,promptedOtaReleases,refreshRelease,$,deviceBusy,prefs}=deps;let otaBusy=false;'+promptSource+';return maybePromptUpdate'
+);
+const dkw={id:'dev',gatt:{connected:true}}, prompted=new Set();let opens=0;
+const commonPrompt={device:dkw,otaInfo:{build:1003,pending:false},otaRelease:{build:1004},activeDeviceRecord:{uid:'ABC'},document:{hidden:false,querySelector:()=>null},promptedOtaReleases:prompted,refreshRelease:async()=>{},$:()=>({open:false,disabled:false}),deviceBusy:()=>false,prefs:skip=>{assert.equal(skip,true);opens++}};
+await promptMock(commonPrompt)(dkw);await promptMock(commonPrompt)(dkw);assert.equal(opens,1);
+await promptMock({...commonPrompt,promptedOtaReleases:new Set(),deviceBusy:()=>true})(dkw);assert.equal(opens,1);
+await promptMock({...commonPrompt,promptedOtaReleases:new Set(),otaInfo:{build:1004,pending:false}})(dkw);assert.equal(opens,1);
+console.log('Connection-time update prompt: newer version, explicit installation, duplicate suppression and busy safeguard passed.');

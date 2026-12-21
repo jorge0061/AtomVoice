@@ -69,3 +69,9 @@ Client: disconnected startup, HTTPS Worker restriction, rejection of API-key pas
 - Node模擬BLE：2台同時運用向けの登録一覧、前回端末先頭、接続名表示、同じ短い名前でも異なる完全IDを拒否、登録済みブラウザIDの照合、選択キャンセル、getDevices非対応時の選択、旧版およびiOSのGATTキャッシュを模擬したCFG|DEVICE取得。既存の音声・校閲・OTA UI回帰テストも合格。
 - C++ホスト：電源投入時の受付閉鎖、3秒長押しによる時間窓ポリシー、60秒で失効、既存ボンド・新規PIN認証の区別、期限外拒否、millis桁あふれ、固有BLE名のバイト順、短い名前の衝突時も完全IDが異なること。
 - ESP32-S3 Arduino 3.2.0向けの試験ビルド成功（プログラム約1.04 MB、OTAパーティション1.97 MBの52%）。試験鍵で署名したOTAファイルのサイズ・イメージハッシュ・ECDSA署名を検証済み。実機未検証：元のボンドでOTA更新・再接続、iOSプライベートアドレスの解決、新規ペアリング受付制限とPIN入力、2台同名/近接時の拒否、USB HIDのWindows/Mac入力、ロールバック。公開リポジトリには試験用PIN・署名秘密鍵・OTAバイナリを含めない。
+
+## OTA 1004 / Console distribution
+- Node automated API, BLE mocks, IME candidate command acknowledgement, user confirmation, stale/new manifest validation, hash rejection, connection-time update prompt and all existing regressions: passed.
+- C++ host tests: IME command parsing and candidate report sequences, Mac exclusion, OTA protocol, physical pairing window: passed.
+- Arduino ESP32 core 3.2.0 CI: unsigned app-only image compiled successfully (1,037,056 bytes); artifact SHA-256 checked against the build receipt before local ECDSA signing. Public console build verified the package signature, image hash, version marker and manifest hash. The signing private key was not uploaded to the repository or CI.
+- Real-device USB HID, Windows IME change, PIN-less LE Secure Connections pairing (including migration of existing authenticated bonds), Bluefy OTA, rollback and reconnection: not yet verified. The first release requires the owner to run these checks using non-patient test text before confirming the update.
