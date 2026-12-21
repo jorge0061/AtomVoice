@@ -724,7 +724,11 @@ assert.equal(cfg.nodes.get('continuousMode').getAttribute('aria-pressed'),'false
 assert(!cfg.nodes.get('recordModes').hidden);assert(!cfg.nodes.get('cloudSettings').hidden);
 assert(cfg.nodes.get('encoding').disabled&&cfg.nodes.get('encodingMac').disabled&&cfg.nodes.get('encodingHex').disabled&&cfg.nodes.get('speed').disabled);
 assert.match(cfg.nodes.get('deviceSettingsState').textContent,/Bluetooth接続後/);
-assert.equal(cfg.nodes.get('apiState').textContent,'AI接続済み');
+assert.equal(cfg.nodes.get('apiState').textContent,'接続済み');
+assert.equal(cfg.nodes.get('apiState').dataset.state,'ready');
+for(const id of ['apiPanel','otaPanel','usagePanel','audioDetails','imePanel'])assert.equal(cfg.nodes.get(id).open,false,'collapsed '+id);
+assert(cfg.nodes.get('settingsUpdateJump').hidden);
+assert.equal(cfg.nodes.get('settingsScroll').scrollTop,0);
 cfg.nodes.get('continuousMode').onclick();
 assert.equal(cfg.nodes.get('continuousMode').getAttribute('aria-pressed'),'true');assert.equal(cfg.app.getPrefs().recordMode,'continuous');
 cfg.nodes.get('holdProof').value='on';cfg.nodes.get('holdProof').onchange();
@@ -739,6 +743,10 @@ assert(!cfg.app.usesHold());assert.equal(cfg.nodes.get('liveProof').getAttribute
 cfg.nodes.get('liveProof').onclick();assert.equal(cfg.app.getPrefs().holdProof,false);
 cfg.nodes.get('pref').onclick();assert.equal(cfg.nodes.get('holdProof').value,'off');
 cfg.nodes.get('holdMode').onclick();assert(cfg.app.usesHold());assert.match(cfg.nodes.get('recordModeHelp').textContent,/上スワイプ/);
+assert(settingsHtml.indexOf('id="audioSettingsGroup"')<settingsHtml.indexOf('id="pcInputGroup"'));
+assert(settingsHtml.indexOf('id="pcInputGroup"')<settingsHtml.indexOf('id="apiPanel"'));
+assert(settingsHtml.indexOf('id="save"')<settingsHtml.indexOf('id="settingsScroll"'));
+assert.match(html,/#otaPanel\.is-priority\{order:-1/);
 assert.match(settingsHtml,/校閲・紹介状生成のモデル/);assert.match(settingsHtml,/文確定までの無音時間/);
 assert(!settingsHtml.includes('無音・入力停止'));assert(!settingsHtml.includes('音声入力の設定'));assert.match(settingsHtml,/変更は自動保存/);
 console.log('Settings: globally available current recording selection, persistence, UI toggle synchronization, clear hardware availability and labels, no hidden stale input-mode settings.');
@@ -976,11 +984,39 @@ console.log('IME candidate tests, two tests + explicit confirmation, authenticat
 // transfer; old, pending, disconnected and busy devices never auto-open.
 const promptSource=client.slice(client.indexOf('async function maybePromptUpdate('),client.indexOf('async function checkedReleasePackage('));
 const promptMock=new Function('source','return new Function("deps",source)')(
- 'let {device,otaInfo,otaRelease,activeDeviceRecord,document,promptedOtaReleases,refreshRelease,$,deviceBusy,prefs}=deps;let otaBusy=false;'+promptSource+';return maybePromptUpdate'
+ 'let {device,otaInfo,otaRelease,activeDeviceRecord,document,promptedOtaReleases,refreshRelease,$,deviceBusy,prefs,showOtaSettings}=deps;let otaBusy=false;'+promptSource+';return maybePromptUpdate'
 );
-const dkw={id:'dev',gatt:{connected:true}}, prompted=new Set();let opens=0;
-const commonPrompt={device:dkw,otaInfo:{build:1003,pending:false},otaRelease:{build:1004},activeDeviceRecord:{uid:'ABC'},document:{hidden:false,querySelector:()=>null},promptedOtaReleases:prompted,refreshRelease:async()=>{},$:()=>({open:false,disabled:false}),deviceBusy:()=>false,prefs:skip=>{assert.equal(skip,true);opens++}};
-await promptMock(commonPrompt)(dkw);await promptMock(commonPrompt)(dkw);assert.equal(opens,1);
+const dkw={id:'dev',gatt:{connected:true}}, prompted=new Set();let opens=0,jumps=0;
+const commonPrompt={device:dkw,otaInfo:{build:1003,pending:false},otaRelease:{build:1004},activeDeviceRecord:{uid:'ABC'},document:{hidden:false,querySelector:()=>null},promptedOtaReleases:prompted,refreshRelease:async()=>{},$:()=>({open:false,disabled:false}),deviceBusy:()=>false,prefs:skip=>{assert.equal(skip,true);opens++},showOtaSettings:()=>{jumps++}};
+await promptMock(commonPrompt)(dkw);await promptMock(commonPrompt)(dkw);assert.equal(opens,1);assert.equal(jumps,1);
 await promptMock({...commonPrompt,promptedOtaReleases:new Set(),deviceBusy:()=>true})(dkw);assert.equal(opens,1);
 await promptMock({...commonPrompt,promptedOtaReleases:new Set(),otaInfo:{build:1004,pending:false}})(dkw);assert.equal(opens,1);
-console.log('Connection-time update prompt: newer version, explicit installation, duplicate suppression and busy safeguard passed.');
+// If already inside settings, jump to the top instead of opening another dialog.
+await promptMock({...commonPrompt,promptedOtaReleases:new Set(),$:id=>({open:id==='settings',disabled:false})})(dkw);assert.equal(opens,1);assert.equal(jumps,2);
+// An unconfirmed firmware needs attention even without an available manifest.
+await promptMock({...commonPrompt,promptedOtaReleases:new Set(),otaInfo:{build:1004,pending:true},otaRelease:null,refreshRelease:async()=>{throw Error('should not require manifest for confirmation')}})(dkw);assert.equal(opens,2);assert.equal(jumps,3);
+console.log('Connection-time update prompt: newer version, pending confirmation, explicit installation, duplicate suppression, and busy safeguard passed.');
+
+// Settings update presentation: use the production render code with the same
+// isolated DOM, simulating manifest versions/statuses without a hardware write.
+const otaRenderSource=client.slice(client.indexOf('function renderOta(){'),client.indexOf('async function otaWriteRaw'));
+const otaLayoutNodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
+otaLayoutNodes.get('settings').open=true;otaLayoutNodes.get('otaProgress').value=0;
+const otaLayout=new Function('$',`let otaStatusChar={},otaWriteChar={},device={gatt:{connected:true}},rx={},otaInfo={build:1004,pending:false},otaRelease=null,otaReleaseState='ready',otaSettingsPinned=false,otaBusy=false,writing=false,speedBusy=false,bleConnecting=false,recording=false,starting=false,finishing=false,pending=0,scheduler={busy:false},otaPackage=null,otaCommitted=false,deviceBusy=()=>otaBusy,liveWorkPending=()=>false; `+otaRenderSource+`;return {render:renderOta,release:r=>{otaRelease=r;renderOta()},status:(info,busy=false)=>{otaInfo=info;otaBusy=busy;renderOta()},disconnect:()=>{device.gatt.connected=false;otaInfo=null;renderOta()},reset:()=>{otaSettingsPinned=false;$('otaPanel').open=false;renderOta()}}`)(id=>otaLayoutNodes.get(id));
+const otaPanel=otaLayoutNodes.get('otaPanel'),updateJump=otaLayoutNodes.get('settingsUpdateJump'),updateButton=otaLayoutNodes.get('otaInstall');
+otaLayout.reset();otaLayout.release({build:1004});assert(!otaPanel.open&&!otaPanel.classList.contains('is-priority')&&updateJump.hidden);
+otaLayout.release({build:1005,notes:'ATOK'});assert(otaPanel.open&&otaPanel.classList.contains('is-priority')&&!updateJump.hidden&&!updateButton.hidden&&!updateButton.disabled);assert.match(updateButton.textContent,/1005/);
+otaLayout.status({build:1004,pending:false},true);assert.equal(updateJump.textContent,'更新中');assert(updateButton.disabled);
+otaLayout.status({build:1005,pending:true});assert.equal(updateJump.textContent,'動作確認');assert(!otaLayoutNodes.get('otaConfirmRow').hidden&&updateButton.hidden);
+otaLayout.status({build:1005,pending:false});assert(updateJump.hidden&&otaPanel.classList.contains('is-priority')); // completion remains visible
+otaLayout.reset();assert(!otaPanel.open&&!otaPanel.classList.contains('is-priority')&&updateJump.hidden);
+otaLayout.disconnect();assert(updateJump.hidden&&updateButton.hidden);
+console.log('Settings layout: default collapsed setup, install priority, pending confirmation, busy controls and completion feedback passed.');
+const connectionSource=client.slice(client.indexOf('function renderConnection(){'),client.indexOf('async function requestConnection('));
+const cNodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
+const connectionLayout=new Function('$',`let enabled=false,current=false,connectionBusy=false,savedAccessCode='',serverURL='',serverToken='',otaBusy=false,writing=false,recording=false,starting=false,finishing=false,pending=0,scheduler={busy:false},liveWorkPending=()=>false,connectionCurrent=()=>current;`+connectionSource+`;return (e,c,s,u,b=false)=>{enabled=e;current=c;savedAccessCode=s?'fixture-code':'';serverURL=u?'https://example.workers.dev':'';serverToken=c?'fixture-token':'';connectionBusy=b;renderConnection()}`)(id=>cNodes.get(id));
+for(const [e,c,s,u,b,wanted] of [[false,false,false,false,false,'未設定'],[true,true,true,true,false,'接続済み'],[true,false,true,true,false,'自動再接続'],[false,false,true,true,false,'再接続が必要'],[false,false,true,true,true,'確認中…']]){
+ connectionLayout(e,c,s,u,b);assert.equal(cNodes.get('apiState').textContent,wanted);
+ assert(!cNodes.get('apiState').textContent.includes('fixture'));
+}
+console.log('Compact AI connection summary distinguishes configured, ready, renewal, and initial setup without exposing any secret.');

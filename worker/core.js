@@ -248,18 +248,69 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #holdTime{font-size:13px;font-variant-numeric:tabular-nums;font-weight:500;margin-left:2px}
 #start.hold-button{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;min-height:62px}
 #start.hold-button:active{transform:none}
-#settings{width:min(94%,460px);padding:16px 17px;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain}
-.settings-heading{margin-bottom:8px}.settings-group{padding:14px 0;border-top:1px solid #e2e9e4}.settings-group h3{font-size:16px;font-weight:700;margin:0 0 10px;color:#194c42}
+/* Settings: a fixed app-bar, independently scrolling preference groups,
+   and compact disclosures for infrequently changed setup/diagnostics. */
+#settings{width:min(94%,460px);padding:0;max-height:min(90dvh,820px);overflow:hidden;background:#f4f6f3;border-radius:22px}
+#settings[open]{display:flex;flex-direction:column}
+.settings-heading{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 15px;background:#fff;border-bottom:1px solid #e0e8e2}
+.settings-heading h2{font-size:19px;line-height:1.2}.settings-heading small{display:block;margin-top:3px;font-size:11px;line-height:1.2;color:#768780}
+.settings-heading .heading-copy{flex:1;min-width:0}
+#settings #save{width:auto;min-height:40px;white-space:nowrap;background:#174c45;color:white;border-radius:12px;padding:9px 16px;font-size:14px}
+#settingsUpdateJump{background:#d9f1e4;color:#175b43;font-size:12px;white-space:nowrap;padding:8px 10px;min-height:39px;border-radius:10px}
+#settingsScroll{display:flex;flex-direction:column;gap:10px;padding:12px 12px 16px;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+#settingsScroll>*{flex-shrink:0}
+.settings-group{margin:0;padding:13px 14px;border:1px solid #dfe7e1;border-radius:16px;background:#fff;color:#192c34}
+.settings-group h3{font-size:15px;font-weight:700;margin:0 0 9px;color:#194c42;line-height:1.3}
 .setting-label{font-size:14px;font-weight:600;display:block;margin:9px 0 5px}
-.setting-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0}
-.setting-row label{font-size:14px;font-weight:500;flex:1;min-width:0}.setting-row select{flex-shrink:0;max-width:54%;font-size:14px;min-height:38px}
-.setting-help{font-size:12px!important;line-height:1.55;color:#667976;margin:5px 0 9px}
+.setting-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0;min-height:44px;padding:7px 0}
+.setting-row+.setting-row{border-top:1px solid #edf1ee}
+.setting-row label{font-size:14px;font-weight:500;flex:1;min-width:0}
+.setting-row select{flex-shrink:0;max-width:56%;font-size:14px;min-height:36px;background:#f8faf8;border-color:#e0e7e1}
+.setting-help{font-size:12px!important;line-height:1.5;color:#667976;margin:4px 0 8px;overflow-wrap:anywhere}
+.setting-help:empty{display:none}
 .settings-subgroup{border-top:1px solid #edf1ee;margin-top:9px;padding-top:2px}
 #settings #terms{font-size:14px;min-height:76px;line-height:1.55;margin:4px 0 0;padding:8px;resize:vertical}
-.settings-stats{display:flex;gap:8px;flex-wrap:wrap;color:#526d63;font-size:13px}.settings-stats span{background:#f0f5f1;padding:5px 8px;border-radius:8px}
-.settings-diagnostics{margin:12px 0 0}.settings-diagnostics summary{font-weight:600;font-size:14px}.settings-diagnostics .action{display:block;padding:10px 0}
-.setting-notice{font-size:13px!important;border-radius:10px;background:#fff2df;color:#724216;margin:8px 0 0;padding:8px 10px}
-#settings #save{margin:0;background:#174c45;color:white;font-size:15px;min-height:44px}
+.settings-management-label{font-size:12px;color:#677a70;font-weight:600;margin:5px 4px -5px}
+.settings-group details,.settings-group.settings-menu{margin:0}
+.settings-diagnostics{margin:6px 0 0}
+.settings-diagnostics summary,.settings-menu>summary{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;font-weight:600;list-style:none;cursor:pointer;color:#264a40}
+.settings-diagnostics summary::-webkit-details-marker,.settings-menu>summary::-webkit-details-marker{display:none}
+.settings-diagnostics summary::after,.settings-menu>summary::after{content:'';width:7px;height:7px;border-right:1.7px solid #84968d;border-bottom:1.7px solid #84968d;transform:rotate(-45deg);flex-shrink:0;margin-left:auto;margin-right:3px}
+.settings-diagnostics[open]>summary::after,.settings-menu[open]>summary::after{transform:rotate(45deg)}
+.settings-diagnostics .action{padding:9px 0;min-height:40px}
+.settings-summary-label{flex:1;min-width:0}.settings-summary-label small{display:block;font-size:11px;font-weight:400;color:#77877e;margin-top:2px}
+.settings-menu{padding:0 14px}.settings-menu>summary{min-height:51px}
+.settings-menu[open]>summary{border-bottom:1px solid #e7ede8}
+.settings-menu-body{padding:10px 0 13px}
+.settings-menu-body .setting-row{padding:5px 0}
+.settings-menu-body .action{min-height:40px}
+.settings-state{max-width:48%;white-space:normal;text-align:right;font-size:12px;color:#667976;font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+.settings-state[data-state=ready]{color:#17714e}.settings-state[data-state=attention]{color:#a16b25}
+#settingsNotice{flex-shrink:0;max-height:90px;overflow:auto;font-size:13px!important;border-radius:0;background:#eaf3ed;color:#31594a;margin:0;padding:8px 15px;border-bottom:1px solid #d9e7dc}
+#settingsNotice[data-state=error]{background:#fff2df;color:#724216;border-bottom-color:#eed5b5}
+#otaPanel.is-priority{order:-1;border:1px solid #afd8c3;background:#f1faf4;box-shadow:0 2px 8px #174c4510}
+#otaPanel.is-priority>summary{color:#174c45}
+#otaPanel.is-priority[open]>summary{border-bottom-color:#cce7d5}
+#otaPanel.is-priority #otaSummary{font-weight:700;color:#126743}
+#otaPanel #otaVersion{font-size:13px;color:#47675a;text-align:right}
+#otaPanel #otaInstall{background:#174c45;color:#fff;margin:7px 0 2px;min-height:46px}
+#otaPanel #otaConfirm{background:#174c45;color:white;min-height:43px}
+#otaConfirmRow .row{gap:10px}#otaRollback{color:#84522d;white-space:nowrap;min-height:43px;padding:8px 0}
+#otaPanel #otaMessage{font-size:13px!important;color:#31594a;margin:7px 0 0}
+#otaProgress{accent-color:#24835d}
+#apiPanel .api-input{margin-bottom:9px;font-size:16px}
+#settings select{font-size:16px}
+#settings #terms{font-size:16px}
+#apiPanel #apiConnect{background:#174c45;color:#fff;margin:7px 0 0;min-height:44px}
+#apiPanel #apiDisconnect{color:#825d4e}
+#apiPanel .api-actions{display:flex;justify-content:space-between;gap:10px;margin:3px 0}
+#apiGuide .row .api-input{min-width:0;flex:1}#apiGuide .row button{flex-shrink:0}
+#apiGuide p{font-size:13px;overflow-wrap:anywhere}
+#pcInputGroup .setting-help{margin-bottom:4px}
+#pcInputGroup #imePanel,#audioSettingsGroup #audioDetails{border-top:1px solid #edf1ee;margin-top:5px}
+#aiModelGroup .setting-row{padding:2px 0}
+#usagePanel .settings-menu-body{font-size:13px}
+@media(max-width:350px){#settings{width:96%}.settings-heading{padding:11px 12px;gap:6px}#settingsScroll{padding:9px;gap:8px}.settings-group{padding:11px 12px}.settings-menu{padding:0 12px}#settings #save{padding:8px 12px}}
 #recordModes{display:flex;gap:4px;background:#e7eee9;border-radius:10px;padding:3px;margin:5px 0}
 #recordModes button{flex:1;min-height:34px;border-radius:8px;color:#52665e;font-size:14px}
 #recordModes button[aria-pressed=true]{color:#165344;background:white}
@@ -320,57 +371,30 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <p id="deviceStatus" role="status"></p>
 </dialog>
 <dialog id="settings" aria-labelledby="settingsTitle">
-<div class="row settings-heading"><h2 id="settingsTitle">設定</h2><small>変更は自動保存</small><button class="icon" onclick="if(!otaBusy)this.closest('dialog').close()" aria-label="閉じる">✕</button></div>
-<section class="settings-group" aria-labelledby="apiConnectionTitle">
-<h3 id="apiConnectionTitle">AI接続</h3>
-<label class="setting-label" for="apiServer">専用サーバーURL</label>
-<input class="api-input" id="apiServer" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://…workers.dev">
-<label class="setting-label" for="apiAccessCode">接続コード</label>
-<input class="api-input" id="apiAccessCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="専用サーバーの接続コード">
-<div class="setting-row"><label for="apiSaveCode">接続コードをこの端末に保存</label><input id="apiSaveCode" type="checkbox" checked></div>
-<div class="row"><button id="apiGuideToggle" type="button" class="action" aria-expanded="false" aria-controls="apiGuide">初回設定ガイド</button><button id="apiDisconnect" class="action" disabled>解除</button><button id="apiConnect" class="big">接続</button></div>
-<div id="apiGuide" class="settings-subgroup" hidden>
- <p>1. OpenAI PlatformでAPIキーを用意し、GitHubの配布手順から自分のCloudflareアカウントにAPI Workerを作成します。</p>
- <p>2. Workerのランタイム変数とシークレットに以下を登録します。</p>
- <p><strong>OPENAI_API_KEY</strong>（Secret）：OpenAI APIキー</p>
- <p><strong>ATOM_ACCESS_CODE</strong>（Secret）：ランダムな接続コード</p>
- <div class="row"><input id="guideCode" class="api-input" aria-label="生成された接続コード" readonly placeholder="接続コード"><button id="guideGenerate" class="action" type="button">生成</button><button id="guideCopyCode" class="action" type="button" disabled>コピー</button></div>
- <p><strong>ATOM_ALLOWED_ORIGIN</strong>：このコンソールのURL（末尾の / なし）</p>
- <div class="row"><input id="guideOrigin" class="api-input" aria-label="許可する接続元" readonly><button id="guideCopyOrigin" class="action" type="button">コピー</button></div>
- <p>3. 上の専用サーバーURLと接続コードを入力して「接続」。コードは安全なパスワード管理に保存してください。</p>
- <p class="setting-help">このガイドはページ移動せず表示されます。Cloudflareなど外部サイトの操作は別のブラウザで行うことを推奨します。</p>
- <p id="guideNotice" class="setting-help" role="status"></p>
-</div>
-<p class="setting-help" id="apiConnectStatus" role="status">初回設定が必要です。</p>
-<p class="setting-help">保存すると初回だけ接続コードの入力が必要です。個人端末でのみ使用してください。解除すると保存済みコードを消去します。OpenAI APIキーはここに入力・保存しません。</p>
-</section>
-<section class="settings-group" aria-labelledby="audioSettingsTitle">
+<div class="settings-heading"><div class="heading-copy"><h2 id="settingsTitle">設定</h2><small>変更は自動保存</small></div><button id="settingsUpdateJump" type="button" hidden>更新あり</button><button class="big" id="save" type="button">完了</button></div>
+<p id="settingsNotice" role="status" hidden></p>
+<div id="settingsScroll">
+<section id="audioSettingsGroup" class="settings-group" aria-labelledby="audioSettingsTitle">
 <h3 id="audioSettingsTitle">音声入力</h3>
-<label class="setting-label">録音方式</label>
 <div id="recordModes" aria-label="録音方式"><button id="holdMode" aria-pressed="true">長押し・固定</button><button id="continuousMode" aria-pressed="false">連続録音</button></div>
 <p class="setting-help" id="recordModeHelp"></p>
-<div id="holdSettings" class="setting-row"><label for="holdProof">音声入力のAI校閲</label><select id="holdProof"><option value="off">OFF</option><option value="on">ON</option></select></div>
-<div id="cloudSettings" class="settings-subgroup">
-<div class="setting-row"><label for="delay">リアルタイム認識の遅延</label><select id="delay"><option value="low">短め</option><option value="medium">標準</option></select></div>
-<div class="setting-row"><label for="pause">文確定までの無音時間</label><select id="pause"><option value="1000">1.0秒</option><option value="1500">1.5秒</option><option value="2000">2.0秒</option><option value="3000">3.0秒</option></select></div>
 <div class="setting-row"><label for="idleStop">無音時の録音自動終了</label><select id="idleStop"><option value="10">10秒</option><option value="15">15秒</option><option value="20">20秒</option><option value="25">25秒</option><option value="30">30秒</option><option value="35">35秒</option><option value="40">40秒</option><option value="45">45秒</option><option value="50">50秒</option><option value="55">55秒</option><option value="60">60秒</option></select></div>
-<p class="setting-help">録音固定・連続録音に適用。無音が続くと録音とAPI接続を終了します。確定済みの文章は保持し、自動再開しません。通常の長押しは指を離してから文字起こしします。</p>
+<p class="setting-help">録音固定・連続録音時、無音で録音とAPI接続を終了。</p>
+<details id="audioDetails" class="settings-diagnostics"><summary><span class="settings-summary-label">音声入力の詳細<small>認識遅延・文確定・用語ヒント</small></span></summary>
+<div id="holdSettings" class="setting-row"><label for="holdProof">音声入力のAI校閲</label><select id="holdProof"><option value="off">OFF</option><option value="on">ON</option></select></div>
+<div id="cloudSettings"><div class="setting-row"><label for="delay">リアルタイム認識の遅延</label><select id="delay"><option value="low">短め</option><option value="medium">標準</option></select></div>
+<div class="setting-row"><label for="pause">文確定までの無音時間</label><select id="pause"><option value="1000">1.0秒</option><option value="1500">1.5秒</option><option value="2000">2.0秒</option><option value="3000">3.0秒</option></select></div>
 </div>
 <div id="termSettings"><label class="setting-label" for="terms">音声認識の医学用語ヒント</label><textarea id="terms" maxlength="500" rows="3" placeholder="胸水貯留、LVEF、PCI など"></textarea></div>
+</details>
 </section>
-<section class="settings-group" aria-labelledby="documentSettingsTitle">
-<h3 id="documentSettingsTitle">AI処理</h3>
-<div class="setting-row"><label for="proofModel">校閲・紹介状生成のモデル</label><select id="proofModel"><option value="gpt-5.4-mini">GPT-5.4 mini</option><option value="gpt-5.4">GPT-5.4</option></select></div>
-<p class="setting-help">音声入力のAI校閲（ON時）とテキスト送信画面の「校閲」「紹介状作成」に共通。</p>
-</section>
-<section class="settings-group" aria-labelledby="deviceSettingsTitle">
+<section id="pcInputGroup" class="settings-group" aria-labelledby="deviceSettingsTitle">
 <h3 id="deviceSettingsTitle">PCへの入力</h3>
 <div class="setting-row"><label for="encoding">日本語入力方式</label><select id="encoding"><option value="D">Windows 10進法</option><option id="encodingHex" value="H">Windows 16進法</option><option id="encodingMac" value="M">Mac Unicode</option></select></div>
 <p class="setting-help" id="encodingHelp"></p>
 <div class="setting-row"><label for="speed">PCへの打鍵速度</label><select id="speed"><option value="0">標準</option><option value="1">中速</option><option value="2">高速</option><option id="speedFastest" value="3" selected>最速</option></select></div>
 <p class="setting-help" id="deviceSettingsState"></p>
-<p class="setting-notice" id="settingsNotice" role="status" hidden></p>
-<details id="imePanel" class="settings-diagnostics"><summary>Windows IME OFFの検証</summary>
+<details id="imePanel" class="settings-diagnostics"><summary><span class="settings-summary-label">Windows IME OFFの検証</span></summary>
 <p class="setting-help" id="imeState" role="status">本体の接続後に確認できます。</p>
 <div id="imeControls" hidden>
 <label class="setting-label" for="imeMethod">試す方式</label>
@@ -383,8 +407,38 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <p id="imeMessage" class="setting-help" role="status"></p>
 </details>
 </section>
-<section class="settings-group" aria-labelledby="otaTitle">
-<h3 id="otaTitle">Atom本体の更新</h3>
+<section id="aiModelGroup" class="settings-group" aria-labelledby="documentSettingsTitle">
+<h3 id="documentSettingsTitle">AI処理</h3>
+<div class="setting-row"><label for="proofModel">校閲・紹介状生成のモデル</label><select id="proofModel"><option value="gpt-5.4-mini">GPT-5.4 mini</option><option value="gpt-5.4">GPT-5.4</option></select></div>
+<p class="setting-help">音声・テキストの校閲と紹介状作成に共通。</p>
+</section>
+<h3 class="settings-management-label">接続・管理</h3>
+<details id="apiPanel" class="settings-group settings-menu"><summary><span id="apiConnectionTitle" class="settings-summary-label">AIサーバー接続</span><span id="apiState" class="settings-state" role="status">確認中</span></summary>
+<div class="settings-menu-body">
+<p class="setting-help" id="apiConnectStatus" role="status">初回設定が必要です。</p>
+<label class="setting-label" for="apiServer">専用サーバーURL</label>
+<input class="api-input" id="apiServer" type="url" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://…workers.dev">
+<label class="setting-label" for="apiAccessCode">接続コード</label>
+<input class="api-input" id="apiAccessCode" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="専用サーバーの接続コード">
+<div class="setting-row"><label for="apiSaveCode">接続コードをこの端末に保存</label><input id="apiSaveCode" type="checkbox" checked></div>
+<button id="apiConnect" class="big">接続</button>
+<div class="api-actions"><button id="apiGuideToggle" type="button" class="action" aria-expanded="false" aria-controls="apiGuide">初回設定ガイド</button><button id="apiDisconnect" class="action" disabled>接続解除</button></div>
+<div id="apiGuide" class="settings-subgroup" hidden>
+ <p>1. OpenAI PlatformでAPIキーを用意し、GitHubの配布手順から自分のCloudflareアカウントにAPI Workerを作成します。</p>
+ <p>2. Workerのランタイム変数とシークレットに以下を登録します。</p>
+ <p><strong>OPENAI_API_KEY</strong>（Secret）：OpenAI APIキー</p>
+ <p><strong>ATOM_ACCESS_CODE</strong>（Secret）：ランダムな接続コード</p>
+ <div class="row"><input id="guideCode" class="api-input" aria-label="生成された接続コード" readonly placeholder="接続コード"><button id="guideGenerate" class="action" type="button">生成</button><button id="guideCopyCode" class="action" type="button" disabled>コピー</button></div>
+ <p><strong>ATOM_ALLOWED_ORIGIN</strong>：このコンソールのURL（末尾の / なし）</p>
+ <div class="row"><input id="guideOrigin" class="api-input" aria-label="許可する接続元" readonly><button id="guideCopyOrigin" class="action" type="button">コピー</button></div>
+ <p>3. 上の専用サーバーURLと接続コードを入力して「接続」。コードは安全なパスワード管理に保存してください。</p>
+ <p class="setting-help">このガイドはページ移動せず表示されます。Cloudflareなど外部サイトの操作は別のブラウザで行うことを推奨します。</p>
+ <p id="guideNotice" class="setting-help" role="status"></p>
+</div>
+<p class="setting-help">保存すると初回だけ接続コードの入力が必要です。個人端末でのみ使用してください。解除すると保存済みコードを消去します。OpenAI APIキーはここに入力・保存しません。</p>
+</div></details>
+<details id="otaPanel" class="settings-group settings-menu"><summary><span id="otaTitle" class="settings-summary-label">Atom本体の更新</span><span id="otaSummary" class="settings-state" role="status">確認前</span></summary>
+<div class="settings-menu-body">
 <div class="setting-row"><span>ファームウェア</span><span id="otaVersion" role="status">Bluetooth接続後に確認</span></div>
 <p id="otaReleaseState" class="setting-help" role="status">設定を開くと配信版を確認します。</p>
 <button id="otaInstall" class="big" type="button" hidden disabled>最新版に更新</button>
@@ -392,16 +446,13 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <details id="otaFileRow" hidden class="settings-diagnostics"><summary>署名済みファイルから更新</summary><p class="setting-help">配信版を使えない場合のみ。私物PC・安定した電源で行ってください。</p><input id="otaFile" type="file" accept=".atomota" aria-label="更新ファイル"><button id="otaStart" class="big" disabled>本体を更新</button></details>
 <div id="otaConfirmRow" hidden><p class="setting-help">更新後5分以内に入力をテストして確認してください。未確認のままでは旧版に戻ります。</p><div class="row"><button id="otaRollback">旧版に戻す</button><button id="otaConfirm" class="big">動作確認済み</button></div></div>
 <progress id="otaProgress" max="100" value="0" style="width:100%" hidden></progress><button id="otaCancel" class="action" hidden>更新を中止</button><p class="setting-help" id="otaMessage" role="status"></p>
-</section>
-<section class="settings-group" aria-labelledby="diagnosticsTitle">
-<h3 id="diagnosticsTitle">接続と利用状況</h3>
-<div class="settings-stats"><span id="apiState">確認中</span><span id="cost">今月の概算 ¥0</span></div>
-<details class="settings-diagnostics"><summary>詳細</summary>
+</div></details>
+<details id="usagePanel" class="settings-group settings-menu"><summary><span id="diagnosticsTitle" class="settings-summary-label">利用状況・診断</span><span id="cost" class="settings-state">今月の概算 ¥0</span></summary>
+<div class="settings-menu-body">
 <p class="setting-help" id="features"></p><div id="latency" class="mini">処理時間 —</div><div id="measure" class="mini" role="status" hidden></div>
 <p class="setting-help">AI処理では専用サーバーおよびOpenAIに音声・文章を送信します。実患者情報は入力しないでください。履歴はページ内のみです。</p>
-</details>
-</section>
-<button class="big" id="save">完了</button></dialog>
+</div></details>
+</div></dialog>
 <dialog id="ask"><h2 id="question"></h2><p id="desc"></p><div class="row"><button id="no" style="padding:12px;white-space:nowrap">戻る</button><button class="big" id="yes"></button></div></dialog>
 <script>
 const $=id=>document.getElementById(id), field=$('field'), canvas=document.querySelector('canvas');
@@ -451,7 +502,7 @@ let autoMode=false,autoEligible=false,autoTimer=null,lastInputAt=0,composing=fal
 let metricChar=null,metricReadInFlight=null,metricTimer=null,metricToken=0,stopAfterBlock=false;
 let buttonEncodingSupported=false,macEncodingSupported=false,encodingChar=null,encodingReadInFlight=null,encodingWatchTimer=null,encodingWatchToken=0;
 let otaInfo=null,otaPackage=null,otaStatusChar=null,otaWriteChar=null,otaBusy=false,otaCommitted=false,otaCancel=false;
-let otaRelease=null,otaReleaseState='idle',otaDownloadController=null,otaReleasePromise=null;
+let otaRelease=null,otaReleaseState='idle',otaDownloadController=null,otaReleasePromise=null,otaSettingsPinned=false;
 const promptedOtaReleases=new Set();
 const IME_METHODS=['L','N','J','U','P','Q','0'],IME_TEST_ONLY='O',IME_NEW_METHODS=['O','P','Q'],IME_LABELS={L:'IME OFF専用キー',N:'無変換キー',J:'ひらがな → 半角／全角',U:'ひらがな → Alt＋グレーブ',O:'IME ON専用キー（検証のみ）',P:'IME ON専用キー → 半角／全角',Q:'IME ON専用キー → Alt＋グレーブ',0:'手動OFF'};
 let imeCurrent=null,imeTestMethod=null,imeTestCount=0;
@@ -611,8 +662,10 @@ async function personalFetch(path,options={}){
 }
 function renderConnection(){
  const ready=enabled&&connectionCurrent();
- $('apiState').textContent=ready?'AI接続済み':connectionBusy?'AI接続確認中':'AI未接続';
- $('apiConnectStatus').textContent=connectionBusy?'接続を確認中…':ready?(savedAccessCode?'専用サーバーへ接続済み・端末保存済み（自動再接続）':'専用サーバーへ接続済み（端末保存なし、最長12時間）'):savedAccessCode?'接続コード保存済み。「接続」で再接続できます。':serverURL?'専用サーバーへ未接続':'初回設定が必要です。PC送信・本体更新は使えます。';
+ const apiState=$('apiState'),autoRenew=enabled&&!!savedAccessCode;
+ apiState.textContent=connectionBusy?'確認中…':ready?'接続済み':autoRenew?'自動再接続':serverURL?'再接続が必要':'未設定';
+ apiState.dataset.state=ready?'ready':connectionBusy||autoRenew?'saved':serverURL?'attention':'idle';
+ $('apiConnectStatus').textContent=connectionBusy?'接続を確認中…':ready?(savedAccessCode?'専用サーバーへ接続済み・端末保存済み（自動再接続）':'専用サーバーへ接続済み（端末保存なし、最長12時間）'):savedAccessCode?(autoRenew?'接続コード保存済み。次回のAI操作時に自動再接続します。':'接続コード保存済み。「接続」で再接続できます。'):serverURL?'専用サーバーへ未接続':'初回設定が必要です。PC送信・本体更新は使えます。';
  const busy=connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending();
  $('apiConnect').disabled=$('apiServer').disabled=$('apiAccessCode').disabled=$('apiSaveCode').disabled=busy;
  $('apiDisconnect').disabled=busy||(!serverToken&&!savedAccessCode);
@@ -640,7 +693,7 @@ $('apiConnect').onclick=async()=>{
  const url=$('apiServer').value,code=$('apiAccessCode').value.trim()||readSavedCode(normalizeWorkerURL(url)),saveCode=$('apiSaveCode').checked;$('apiAccessCode').value='';
  connectionBusy=true;update();
  try{await requestConnection(url,code,saveCode);nextRenewAttempt=0;message(saveCode&&!savedAccessCode?'AI接続済み。端末に接続コードを保存できませんでした。':savedAccessCode?'AI接続済み。接続コードを端末に保存しました。':'AI接続済み。接続コードは保存しません。')}
- catch(e){if(e?.authStatus===401&&normalizeWorkerURL(url)===serverURL&&code===savedAccessCode){forgetSavedCode();clearConnectionSession()}message(e.message||'専用サーバーに接続できません')}
+ catch(e){if(e?.authStatus===401&&normalizeWorkerURL(url)===serverURL&&code===savedAccessCode){forgetSavedCode();clearConnectionSession()}message(e.message||'専用サーバーに接続できません','error')}
  finally{connectionBusy=false;syncProofMode();update()}
 };
 $('apiDisconnect').onclick=()=>{
@@ -669,7 +722,7 @@ settings.source='native';settings.care=false;
 if(!['hold','continuous'].includes(settings.recordMode))settings.recordMode='hold';if(!['low','medium'].includes(settings.delay))settings.delay='low';if(![1000,1500,2000,3000].includes(Number(settings.pause)))settings.pause=1500;settings.holdProof=settings.holdProof===true;settings.idleStop=IDLE_STOP_OPTIONS.includes(Number(settings.idleStop))?Number(settings.idleStop):20;
 function idleLimit(){return settings.idleStop*1000}
 function idleReason(){return settings.idleStop+'秒間音声がないため録音を終了しました'}
-function message(s){$('msg').textContent=s;if($('settings').open){$('settingsNotice').textContent=s;$('settingsNotice').hidden=!s}}
+function message(s,tone='info'){$('msg').textContent=s;if($('settings').open){$('settingsNotice').textContent=s;$('settingsNotice').dataset.state=tone;$('settingsNotice').hidden=!s}}
 function setAutoMode(on){autoMode=on;autoEligible=false;clearTimeout(autoTimer);autoTimer=null;$('autoSend').setAttribute('aria-pressed',String(on));$('autoSend').textContent='自動送信 '+(on?'ON':'OFF')}
 function pauseAuto(msg){setAutoMode(false);if(msg)message(msg)}
 function status(s,b=false){$('status').textContent=s;$('status').classList.toggle('active',b)}
@@ -714,7 +767,7 @@ function update(){
  main.classList.toggle('hold-layout',hold);
  const preferredHold=settings.recordMode!=='continuous';
  $('holdMode').setAttribute('aria-pressed',String(preferredHold));$('continuousMode').setAttribute('aria-pressed',String(!preferredHold));
- $('recordModeHelp').textContent=preferredHold?'指を離すと文字起こし。上スワイプで固定するとリアルタイム認識に切り替わります。':'録音開始からリアルタイム認識。再タップで終了します。';
+ $('recordModeHelp').textContent=preferredHold?'離すと文字起こし。上スワイプで固定・リアルタイム認識。':'開始からリアルタイム認識。再タップで終了。';
  $('holdMode').disabled=$('continuousMode').disabled=starting||recording||finishing||writing||liveWorkPending();
  $('start').classList.toggle('hold-button',hold);
  $('start').disabled=hold?(!enabled||liveReplay||finishing||(!held&&(holdOutstanding()>=HOLD_LIMIT||(holdInvalidated&&liveWorkPending())))):starting||finishing||(!recording&&writing);
@@ -1085,13 +1138,15 @@ function clearDraft(){autoEligible=false;cloudWarnings=[];field.value='';if(isNa
 $('clear').onclick=()=>{clearDraft();message('');};
 $('copy').onclick=async()=>{if($('copy').disabled)return;try{await navigator.clipboard.writeText(currentOutput(true));message('コピーしました')}catch{const el=nativeProofSelected()?$('corrected'):field;el.focus();el.select();message('選択した文字をコピーしてください')}};
 function prefs(skipRelease=false){
- if($('pref').disabled)return;
+ if($('pref').disabled||$('settings').open)return;
+ // Return to the overview whenever settings is opened; advanced setup is opt-in.
+ otaSettingsPinned=false;for(const id of ['audioDetails','imePanel','apiPanel','otaPanel','otaFileRow','usagePanel'])$(id).open=false;
  $('holdProof').value=settings.holdProof?'on':'off';
  $('terms').value=settings.terms;$('delay').value=settings.delay;$('pause').value=String(settings.pause);$('idleStop').value=String(settings.idleStop);$('proofModel').value=settings.proofModel==='gpt-5.4'?'gpt-5.4':'gpt-5.4-mini';
  $('features').textContent='ブラウザの対応状況：マイク '+(navigator.mediaDevices?.getUserMedia?'○':'×')+' ／ WebRTC '+(window.RTCPeerConnection?'○':'×')+' ／ Bluetooth '+(navigator.bluetooth?'○':'×');
  $('settingsNotice').textContent='';$('settingsNotice').hidden=true;
  $('apiServer').value=serverURL;$('apiAccessCode').value='';$('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';$('apiSaveCode').checked=saveCodePreference;
- $('settings').showModal();watchButtonEncoding();update();if(skipRelease!==true)void refreshRelease();void refreshIme();
+ $('settings').showModal();$('settingsScroll').scrollTop=0;watchButtonEncoding();update();if(skipRelease!==true)void refreshRelease();void refreshIme();
 }
 function saveLocalPreferences(){
  settings.terms=String($('terms').value||'').slice(0,500);
@@ -1102,6 +1157,10 @@ function saveLocalPreferences(){
  settings.nativeVersion=1;settings.holdProof=$('holdProof').value==='on';saveSettings();syncProofMode();update();
 }
 $('pref').onclick=()=>prefs();
+function showOtaSettings(){
+ otaSettingsPinned=true;$('otaPanel').classList.add('is-priority');$('otaPanel').open=true;$('settingsScroll').scrollTop=0;
+}
+$('settingsUpdateJump').onclick=showOtaSettings;
 $('settings').addEventListener('close',stopEncodingWatch);
 $('settings').addEventListener('cancel',e=>{if(otaBusy)e.preventDefault()});
 for(const id of ['holdProof','delay','pause','idleStop','proofModel','terms'])$(id).onchange=saveLocalPreferences;
@@ -1903,25 +1962,29 @@ async function boundedDownload(url,max,signal){
 function refreshRelease(){
  if(otaReleasePromise)return otaReleasePromise;
  if(otaBusy)return Promise.resolve();
- otaReleaseState='loading';otaRelease=null;renderOta();
+ otaReleaseState='loading';renderOta();
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
  const task=(async()=>{
   try{const data=await boundedDownload('/firmware/releases.json',16384,controller.signal);otaRelease=parseReleaseManifest(JSON.parse(new TextDecoder().decode(data)));otaReleaseState='ready'}
-  catch{otaReleaseState='error'}finally{clearTimeout(timer);renderOta()}
+  catch{otaRelease=null;otaReleaseState='error'}finally{clearTimeout(timer);renderOta()}
  })();
  otaReleasePromise=task;
  return task.finally(()=>{if(otaReleasePromise===task)otaReleasePromise=null});
 }
 async function maybePromptUpdate(selected){
- if(!otaInfo||otaInfo.pending||otaBusy)return;
- await refreshRelease();
- if(device!==selected||!selected.gatt.connected||!otaInfo||otaInfo.pending||!otaRelease||otaRelease.build<=otaInfo.build)return;
- const key=(activeDeviceRecord?.uid||selected.id)+':'+otaRelease.build;
+ if(!otaInfo||otaBusy)return;
+ // A freshly updated device can require confirmation even if the manifest is
+ // temporarily unavailable; do not let a pending confirmation get buried.
+ if(!otaInfo.pending)await refreshRelease();
+ if(device!==selected||!selected.gatt.connected||!otaInfo||otaBusy)return;
+ const pendingConfirmation=otaInfo.pending;
+ if(!pendingConfirmation&&(!otaRelease||otaRelease.build<=otaInfo.build))return;
+ const key=(activeDeviceRecord?.uid||selected.id)+':'+(pendingConfirmation?'confirm-'+otaInfo.build:otaRelease.build);
  if(promptedOtaReleases.has(key)||document.hidden)return;
- if($('settings').open){promptedOtaReleases.add(key);return}
+ if($('settings').open){promptedOtaReleases.add(key);showOtaSettings();return}
  // Never interrupt a started recording, text transmission or another dialog.
  if(deviceBusy()||document.querySelector('dialog[open]')||$('pref').disabled)return;
- promptedOtaReleases.add(key);prefs(true);$('otaTitle').scrollIntoView?.({block:'start'});
+ promptedOtaReleases.add(key);prefs(true);showOtaSettings();
 }
 async function checkedReleasePackage(bytes,release,current){
  if(bytes.length!==release.bytes||!window.crypto?.subtle)throw Error('配信ファイルの検証ができません');
@@ -2015,12 +2078,23 @@ $('otaInstall').onclick=async()=>{
 function renderOta(){
  const connected=!!otaStatusChar&&!!otaWriteChar&&!!device?.gatt?.connected;
  $('otaVersion').textContent=connected&&otaInfo?'OTA '+otaInfo.build+(otaInfo.pending?'（動作確認待ち）':''):connected?'確認中…':rx?'USB初回移行が必要':'Bluetooth接続後に確認';
- $('otaFileRow').hidden=!connected||!otaInfo||otaInfo.pending;
+ $('otaFileRow').hidden=!connected||!otaInfo||otaInfo.pending||otaBusy;
  const available=!!(connected&&otaInfo&&!otaInfo.pending&&otaRelease&&otaRelease.build>otaInfo.build);
- $('otaReleaseState').textContent=otaReleaseState==='loading'?'最新版を確認中…':otaReleaseState==='error'?'配信情報を取得できません。再確認してください。':otaReleaseState==='idle'?'設定を開くと配信版を確認します。':!otaRelease?'配信中の更新はありません。':!otaInfo?'配信版 OTA '+otaRelease.build+'（本体接続後に確認）':otaInfo.pending?'更新後の動作確認が必要です。':available?'OTA '+otaRelease.build+' が利用できます。'+(otaRelease.notes?' '+otaRelease.notes:''):'現在の本体は最新版です。';
- $('otaInstall').hidden=!available;
+ const pendingConfirmation=!!(connected&&otaInfo?.pending),priority=available||pendingConfirmation||otaBusy;
+ const summary=$('otaSummary'),panel=$('otaPanel'),jump=$('settingsUpdateJump');
+ const summaryText=otaBusy?'更新中…':pendingConfirmation?'動作確認待ち':available?'OTA '+otaRelease.build+' が利用可能':otaReleaseState==='loading'?'確認中…':otaReleaseState==='error'?'再確認が必要':connected&&otaInfo&&otaRelease?'OTA '+otaInfo.build+' · 最新':connected&&otaInfo?'OTA '+otaInfo.build:!connected?'未接続':'確認中';
+ summary.textContent=summaryText;summary.dataset.state=priority||otaReleaseState==='error'?'attention':connected&&otaInfo&&otaRelease?'ready':'idle';
+ // Keep the same panel pinned during an update and after its completion until
+ // settings is closed, so progress, errors and success never disappear below.
+ if($('settings').open&&priority&&!otaSettingsPinned){otaSettingsPinned=true;panel.open=true}
+ if($('settings').open&&(otaBusy||pendingConfirmation))panel.open=true;
+ panel.classList.toggle('is-priority',priority||otaSettingsPinned);
+ jump.hidden=!priority;jump.textContent=otaBusy?'更新中':pendingConfirmation?'動作確認':'更新あり';
+ $('otaReleaseState').textContent=otaBusy?'本体の更新処理中です。':pendingConfirmation?'更新後の動作確認が必要です。':otaReleaseState==='loading'?'最新版を確認中…':otaReleaseState==='error'?'配信情報を取得できません。再確認してください。':otaReleaseState==='idle'?'設定を開くと配信版を確認します。':!otaRelease?'配信中の更新はありません。':!otaInfo?'配信版 OTA '+otaRelease.build+'（本体接続後に確認）':available?'OTA '+otaRelease.build+' が利用できます。'+(otaRelease.notes?' '+otaRelease.notes:''):'現在の本体は最新版です。';
+ $('otaInstall').hidden=!available||otaBusy;
  $('otaInstall').disabled=!available||deviceBusy()||otaReleaseState!=='ready';
  $('otaInstall').textContent=available?'OTA '+otaRelease.build+' に更新':'最新版に更新';
+ $('otaCheck').hidden=otaBusy||pendingConfirmation;
  $('otaCheck').disabled=otaBusy||otaReleaseState==='loading';
  $('otaConfirmRow').hidden=!connected||!otaInfo?.pending;
  $('otaFile').disabled=otaBusy||writing||speedBusy||bleConnecting||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending();
