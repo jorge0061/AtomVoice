@@ -421,7 +421,7 @@ void loop(){
     const int mode=encodingMode.load();
     const bool can=state==3&&authOk&&connected&&!lost&&bool(USB)&&mode!=2;
     xSemaphoreGive(guard);
-    const bool ok=can&&at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);},test.method);
+    const bool ok=can&&at1::testImeInput(mode,sendKeyReport,[](unsigned ms){delay(ms);},test.method);
     xSemaphoreTake(guard,portMAX_DELAY);
     if(authOk&&connected&&!lost){
       char reply[48];snprintf(reply,sizeof reply,"IME|T|%c|%lu|%s",test.method,(unsigned long)test.id,ok?"OK":"ERR");

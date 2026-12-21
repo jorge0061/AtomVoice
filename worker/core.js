@@ -374,8 +374,8 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <p class="setting-help" id="imeState" role="status">本体の接続後に確認できます。</p>
 <div id="imeControls" hidden>
 <label class="setting-label" for="imeMethod">試す方式</label>
-<select id="imeMethod" class="api-input"><option value="L">IME OFF専用キー（標準）</option><option value="N">無変換キー</option><option value="J">ひらがな → 半角／全角（JIS）</option><option value="U">ひらがな → Alt＋&#96;（US）</option><option value="0">手動でIMEをOFFにする</option></select>
-<p class="setting-help">PCのメモ帳を開き、①「あ」→「A」になること、②「A」から試しても「A」のままであることを確認してください。候補によっては記号が入力される場合があります。</p>
+<select id="imeMethod" class="api-input"><option value="L">IME OFF専用キー（標準）</option><option value="N">無変換キー</option><option value="J">ひらがな → 半角／全角（JIS）</option><option value="U">ひらがな → Alt＋&#96;（US）</option><option id="imeOnOnly" value="O">IME ON専用キー（検証のみ）</option><option id="imeOnJis" value="P">IME ON専用キー → 半角／全角（JIS）</option><option id="imeOnUs" value="Q">IME ON専用キー → Alt＋&#96;（US）</option><option value="0">手動でIMEをOFFにする</option></select>
+<p id="imeInstructions" class="setting-help">PCのメモ帳を開いて検証してください。</p>
 <button id="imeTest" class="action" type="button">選択した方式をテスト</button>
 <label class="setting-row"><span>両方の状態で動作を確認した</span><input id="imeVerified" type="checkbox"></label>
 <button id="imeSave" class="big" type="button" disabled>この方式を本体に保存</button>
@@ -453,7 +453,7 @@ let buttonEncodingSupported=false,macEncodingSupported=false,encodingChar=null,e
 let otaInfo=null,otaPackage=null,otaStatusChar=null,otaWriteChar=null,otaBusy=false,otaCommitted=false,otaCancel=false;
 let otaRelease=null,otaReleaseState='idle',otaDownloadController=null,otaReleasePromise=null;
 const promptedOtaReleases=new Set();
-const IME_METHODS=['L','N','J','U','0'],IME_LABELS={L:'IME OFF専用キー',N:'無変換キー',J:'ひらがな → 半角／全角',U:'ひらがな → Alt＋グレーブ',0:'手動OFF'};
+const IME_METHODS=['L','N','J','U','P','Q','0'],IME_TEST_ONLY='O',IME_NEW_METHODS=['O','P','Q'],IME_LABELS={L:'IME OFF専用キー',N:'無変換キー',J:'ひらがな → 半角／全角',U:'ひらがな → Alt＋グレーブ',O:'IME ON専用キー（検証のみ）',P:'IME ON専用キー → 半角／全角',Q:'IME ON専用キー → Alt＋グレーブ',0:'手動OFF'};
 let imeCurrent=null,imeTestMethod=null,imeTestCount=0;
 let micOnly=false,level=0,proofCost=0;
 // Device registry contains only browser IDs, device identities and display names.
@@ -1934,18 +1934,23 @@ async function checkedReleasePackage(bytes,release,current){
 }
 function resetImeTest(){imeTestMethod=null;imeTestCount=0;$('imeVerified').checked=false;$('imeMessage').textContent=''}
 function imeAvailable(){return !!(otaInfo?.build>=1004&&shortRx&&shortAck&&device?.gatt?.connected&&encodingReady&&settings.encoding!=='M')}
+function imeMethodSupported(method){return (IME_METHODS.includes(method)||method===IME_TEST_ONLY)&&(!IME_NEW_METHODS.includes(method)||otaInfo?.build>=1005)}
 function renderIme(){
  const connected=!!shortRx&&!!device?.gatt?.connected,available=imeAvailable(),busy=deviceBusy();
  $('imeControls').hidden=!available;
  $('imeState').textContent=!connected?'Bluetooth接続後に確認できます。':settings.encoding==='M'?'Mac Unicode設定ではWindows用IME操作は行いません。':!otaInfo||otaInfo.build<1004?'候補の検証にはOTA 1004以降が必要です。現在の本体はIME OFF専用キーを使用します。':imeCurrent?'現在：'+IME_LABELS[imeCurrent]:'本体の設定を確認中、または未取得です。';
- const method=$('imeMethod').value,verified=imeTestMethod===method&&imeTestCount>=2;
+ const newSupport=otaInfo?.build>=1005;
+ for(const id of ['imeOnOnly','imeOnJis','imeOnUs'])$(id).disabled=!newSupport;
+ const method=$('imeMethod').value,supported=imeMethodSupported(method),diagnostic=method===IME_TEST_ONLY,verified=imeTestMethod===method&&imeTestCount>=2;
+ $('imeInstructions').textContent=!supported&&IME_NEW_METHODS.includes(method)?'この候補はOTA 1005以降で使えます。':diagnostic?'PCのメモ帳で「A」→「あ」になり、「あ」からもう一度実行しても「あ」のままになるか確認してください。これは検証専用で保存できません。':'PCのメモ帳を開き、①「あ」→「A」になること、②「A」から試しても「A」のままであることを確認してください。候補によっては記号が入力される場合があります。';
  $('imeMethod').disabled=!available||busy;
- $('imeTest').disabled=!available||busy||!IME_METHODS.includes(method)||method==='0';
- $('imeVerified').disabled=!available||busy||!verified||method==='0';
- $('imeSave').disabled=!available||busy||!IME_METHODS.includes(method)||(method!=='0'&&(!verified||!$('imeVerified').checked));
+ $('imeTest').disabled=!available||busy||!supported||method==='0';
+ $('imeVerified').disabled=!available||busy||!supported||!verified||method==='0'||diagnostic;
+ $('imeSave').disabled=!available||busy||!supported||diagnostic||!IME_METHODS.includes(method)||(method!=='0'&&(!verified||!$('imeVerified').checked));
 }
 async function imeRequest(action,method=''){
  if(!imeAvailable()||deviceBusy())throw Error('本体接続とWindows入力方式を確認してください');
+ if(action!=='G'&&(!imeMethodSupported(method)||(action==='S'&&!IME_METHODS.includes(method))||(action==='T'&&method==='0')))throw Error('この本体では選択した操作を実行できません');
  const selected=device,ch=shortRx,st=shortAck,id=freshId();
  speedBusy=true;stopEncodingWatch();stopMetricWatch();update();
  try{
@@ -1958,7 +1963,7 @@ async function imeRequest(action,method=''){
    if(device!==selected||!selected.gatt.connected)throw Error('Bluetooth接続が切れました');
    const reply=await readString(st),parts=reply.split('|');
    if(device!==selected||!selected.gatt.connected)throw Error('Bluetooth接続が切れました');
-   if(parts.length===5&&parts[0]==='IME'&&parts[1]===action&&IME_METHODS.includes(parts[2])&&(!method||parts[2]===method)&&parts[3]===String(id)){
+   if(parts.length===5&&parts[0]==='IME'&&parts[1]===action&&(IME_METHODS.includes(parts[2])||(action==='T'&&parts[2]===IME_TEST_ONLY))&&imeMethodSupported(parts[2])&&(!method||parts[2]===method)&&parts[3]===String(id)){
     if(parts[4]==='OK')return parts[2];if(parts[4]==='ERR')throw Error('本体がキー操作を実行できません');
    }
    await sleep(100);
@@ -1981,7 +1986,7 @@ $('imeTest').onclick=async()=>{
   if(await imeRequest('T',method)!==method)throw Error('キーを確認できません');
   if(imeTestMethod!==method){imeTestMethod=method;imeTestCount=0}
   imeTestCount++;$('imeVerified').checked=false;
-  $('imeMessage').textContent=imeTestCount>=2?'キー信号を2回送信しました。PCが両方ともAになったか確認してください。':'キー信号を送信しました。PCの表示を確認し、Aの状態からもう一度テストしてください。';
+  $('imeMessage').textContent=method===IME_TEST_ONLY?(imeTestCount>=2?'IME ONキーを2回送信しました。両方とも「あ」になったか確認してください。':'IME ONキーを送信しました。「あ」の状態からもう一度試してください。'):(imeTestCount>=2?'キー信号を2回送信しました。PCが両方ともAになったか確認してください。':'キー信号を送信しました。PCの表示を確認し、Aの状態からもう一度テストしてください。');
  }catch(e){resetImeTest();$('imeMessage').textContent=e.message}
  renderIme();
 };

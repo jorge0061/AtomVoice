@@ -1,6 +1,6 @@
 # AtomText firmware — C124
 
-Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. The source is a release candidate until compiled, signed and verified on hardware.
+Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 adds test-only explicit IME ON (LANG1) and two ON-then-toggle candidates. The source is a release candidate until compiled, signed and verified on hardware.
 
 ## Build / release
 
@@ -20,7 +20,7 @@ Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows 
 
 ## Windows IME OFF
 
-- Default L = dedicated LANG2. Settings allow testing N = Muhenkan, J = Kana then JIS toggle, U = Kana then US Alt+grave, and manual OFF. Test each from both IME ON and OFF in Notepad; persist only a verified method. The USB acknowledgement means key reports were sent, not that Windows IME changed. Mac mode never sends these Windows keys.
+- Default L = dedicated LANG2. Settings allow testing N = Muhenkan, J = Kana then JIS toggle, U = Kana then US Alt+grave, and manual OFF. Test each from both IME ON and OFF in Notepad; persist only a verified method. The USB acknowledgement means key reports were sent, not that Windows IME changed. Mac mode never sends these Windows keys. OTA 1005 adds O = explicit ON (test only, cannot be saved), P = explicit ON then JIS half/full, Q = explicit ON then US Alt+grave. First test O from A and あ; only use P/Q if both initial states end in A and actual text input succeeds.
 - Core host tests exercise command parsing and key sequences; the PC itself is the authority on which method works.
 
 ## Host tests

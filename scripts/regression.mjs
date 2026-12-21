@@ -959,6 +959,17 @@ await testBtn.onclick();assert(saveBtn.disabled);verified.checked=true;verified.
 assert(imeAtom.writes.filter(x=>typeof x==='string'&&x.startsWith('CFG|IME|T|N|')).length===2);
 assert(imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|S|N|')));
 assert(!imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('AT2|')));
+// New methods are unavailable on 1004; IME ON alone can never be saved.
+method.value='O';method.onchange();assert(testBtn.disabled&&saveBtn.disabled);
+imeApp.releaseDevice();
+const imeNew=testAtom('browser-IME-new','AV123456','DDDDDD123456',false,1005);
+const a5=devApp({chosen:imeNew});await a5.chooseDevice();await a5.refreshIme();
+const m5=a5.nodes.get('imeMethod'),t5=a5.nodes.get('imeTest'),s5=a5.nodes.get('imeSave'),v5=a5.nodes.get('imeVerified');
+m5.value='O';m5.onchange();assert(!t5.disabled&&s5.disabled);await t5.onclick();await t5.onclick();v5.checked=true;v5.onchange();assert(s5.disabled&&v5.disabled);
+assert(imeNew.writes.filter(x=>typeof x==='string'&&x.startsWith('CFG|IME|T|O|')).length===2);
+assert(!imeNew.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|S|O|')));
+for(const m of ['P','Q']){m5.value=m;m5.onchange();assert(!t5.disabled&&s5.disabled);await t5.onclick();await t5.onclick();assert(s5.disabled);v5.checked=true;v5.onchange();assert(!s5.disabled);await s5.onclick();assert.equal(a5.imeCurrent(),m);}
+a5.releaseDevice();
 console.log('IME candidate tests, two tests + explicit confirmation, authenticated persistence and no text transmission passed.');
 
 // A newer release opens settings once per device/build, but does not start
