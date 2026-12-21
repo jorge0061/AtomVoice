@@ -159,7 +159,7 @@ const sendClick=client.slice(client.indexOf("$('send').onclick=()=>"),client.ind
 for(const autoMode of [false,true]){
  let calls=[];const btn={disabled:false};
  new Function('$','sendTransfer','currentOutput','autoMode',sendClick)(()=>btn,(...args)=>calls.push(args),()=>'心不全',autoMode);
- btn.onclick();assert.deepEqual(calls,[['心不全',true,{clear:autoMode}]]);
+ btn.onclick();assert.deepEqual(calls,[['心不全',true,{clear:true}]]);
  btn.disabled=true;btn.onclick();assert.equal(calls.length,1);
 }
 assert.ok(client.includes('sendTransfer(item.text,true,{clear:false})'));

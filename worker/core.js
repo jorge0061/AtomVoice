@@ -2072,7 +2072,7 @@ async function sendTransfer(text,automatic,{clear=false}={}){
  }finally{writing=false;$('cancelSend').hidden=true;update()}
 }
 $('cancelSend').onclick=()=>{if(writing){stopAfterBlock=true;$('cancelSend').disabled=true;$('hint').textContent='現在の区間終了後に中止します'}};
-$('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),true,{clear:autoMode})};
+$('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),true,{clear:true})};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
 window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
 window.addEventListener('pagehide',()=>{if(liveMode){liveStopAuto();liveSession?.close();liveRows.length=0;}stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
