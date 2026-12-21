@@ -726,7 +726,7 @@ assert(cfg.nodes.get('encoding').disabled&&cfg.nodes.get('encodingMac').disabled
 assert.match(cfg.nodes.get('deviceSettingsState').textContent,/Bluetooth接続後/);
 assert.equal(cfg.nodes.get('apiState').textContent,'接続済み');
 assert.equal(cfg.nodes.get('apiState').dataset.state,'ready');
-for(const id of ['apiPanel','otaPanel','usagePanel','audioDetails','imePanel'])assert.equal(cfg.nodes.get(id).open,false,'collapsed '+id);
+for(const id of ['apiPanel','otaPanel','usagePanel','audioDetails'])assert.equal(cfg.nodes.get(id).open,false,'collapsed '+id);
 assert(cfg.nodes.get('settingsUpdateJump').hidden);
 assert.equal(cfg.nodes.get('settingsScroll').scrollTop,0);
 cfg.nodes.get('continuousMode').onclick();
@@ -870,12 +870,14 @@ console.log('OTA signed package format, build monotonicity, length, offset and s
 
 // Public update manifest: strict same-origin file names and build/hash checks.
 const releaseFns=new Function('window',client.slice(client.indexOf('function parseOtaPackage('),client.indexOf('// A console release is public'))+
- client.slice(client.indexOf('function parseReleaseManifest('),client.indexOf('function resetImeTest('))+
+ client.slice(client.indexOf('function parseReleaseManifest('),client.indexOf("$('otaCheck').onclick="))+
  ';return {parseReleaseManifest,checkedReleasePackage}')({crypto:globalThis.crypto});
 const testRelease={build:1004,file:'AtomText-OTA1004-C124.atomota',bytes:manifestBytes.length,sha256:'a'.repeat(64),notes:'IME check'};
 const releaseManifest=releases=>({schema:1,target:'ATOMC124',releases});
 assert.equal(releaseFns.parseReleaseManifest(releaseManifest([])),null);
 assert.equal(releaseFns.parseReleaseManifest(releaseManifest([testRelease])).build,1004);
+const release1006={...testRelease,build:1006,file:'AtomText-OTA1006-C124.atomota',notes:'IME OFF fixed'};
+assert.equal(releaseFns.parseReleaseManifest(releaseManifest([release1006,testRelease])).build,1006);
 assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([{...testRelease,file:'https://foreign.test/file'}])));
 assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([{...testRelease,file:'../package.atomota'}])));
 assert.throws(()=>releaseFns.parseReleaseManifest(releaseManifest([testRelease,testRelease])));
@@ -888,9 +890,9 @@ assert.equal((await releaseFns.checkedReleasePackage(packageBytes,{...testReleas
 await assert.rejects(releaseFns.checkedReleasePackage(packageBytes,testRelease,1003));
 await assert.rejects(releaseFns.checkedReleasePackage(packageBytes,{...testRelease,sha256:packageHash},1004));
 assert.match(client,/void maybePromptUpdate\(attempting\)/);assert.match(client,/promptedOtaReleases.add\(key\);prefs\(true\)/);
-assert.match(html,/id="otaInstall"/);assert.match(html,/id="imeTest"/);assert.match(html,/id="imeVerified"/);
+assert.match(html,/id="otaInstall"/);assert.doesNotMatch(html,/id="ime(?:Panel|Test|Verified|Method|Save)"/);assert(!client.includes("CFG|IME|"));
 assert.match(client,/fetch\(url,\{cache:'no-store',credentials:'omit',redirect:'error'/);
-console.log('Console OTA manifest validation, strict file names, explicit update and IME controls passed.');
+console.log('Console OTA manifest validation, strict file names, explicit update and retired IME controls removed.');
 
 
 // Registered Atom management: verified full identity before any configuration
@@ -901,12 +903,12 @@ const uuidBase='d4871310-9635-46b5-a117-a516ecaf290';
 const textValue=str=>{const a=new TextEncoder().encode(str);return new DataView(a.buffer)};
 function testAtom(id,name,uid,cacheOld=false,build=1003){
  const listeners=new Map(),writes=[];
- let ack='IDLE',ime='L';
+ let ack='IDLE';
  const d={id,name,writes,addEventListener:(k,f)=>listeners.set(k,f),removeEventListener:(k,f)=>{if(listeners.get(k)===f)listeners.delete(k)}};
  const chr={
   1:{async writeValueWithResponse(v){writes.push(v)}},
   2:{async readValue(){return new DataView(Uint8Array.of(0).buffer)}},
-  3:{async writeValueWithResponse(v){const t=new TextDecoder().decode(v);writes.push(t);if(t==='CFG|CAPS')ack='CAPS|LF|4|ENC3|BTN';if(t==='CFG|VERSION')ack='VER|C124|OTA'+(uid?String(build):'1002');if(t==='CFG|DEVICE'&&uid)ack='DEV|'+uid+'|AV'+uid.slice(-6);if(t.startsWith('CFG|SPEED|'))ack=t.slice(4);if(t.startsWith('CFG|IME|')){const v=t.split('|');const action=v[2],m=action==='G'?ime:v[3],nonce=v.at(-1);if(action==='S')ime=m;ack='IME|'+action+'|'+m+'|'+nonce+'|OK'}}},
+  3:{async writeValueWithResponse(v){const t=new TextDecoder().decode(v);writes.push(t);if(t==='CFG|CAPS')ack='CAPS|LF|4|ENC3|BTN';if(t==='CFG|VERSION')ack='VER|C124|OTA'+(uid?String(build):'1002');if(t==='CFG|DEVICE'&&uid)ack='DEV|'+uid+'|AV'+uid.slice(-6);if(t.startsWith('CFG|SPEED|'))ack=t.slice(4);}},
   4:{async readValue(){return textValue(ack)}},
   6:{async readValue(){return textValue('ENC|D')}},
  };
@@ -923,7 +925,7 @@ function devApp({chosen,permitted,store=devStore}={}){
  let candidate=chosen;
  const bluetooth={async requestDevice(o){options.push(o);if(!candidate)throw new DOMException('cancel','NotFoundError');return candidate}};
  if(permitted)bluetooth.getDevices=async()=>permitted;
- const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,refreshIme,imeCurrent:()=>imeCurrent,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
+ const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
  return {...a,nodes,options,select(d){candidate=d}}
 }
 const atomA=testAtom('browser-A','AV123456','AAAAAA123456'),atomB=testAtom('browser-B','AV123456','BBBBBB123456'),atomC=testAtom('browser-C','AtomC124',null);
@@ -956,29 +958,18 @@ assert(!JSON.stringify([...devData]).includes('PIN'));
 console.log('Multi-Atom: full-ID validation before writes, name collision, persistent most-recent order, cancellation, getDevices/fallback, legacy behavior and mismatch rejection passed.');
 
 
-// New firmware handshake and nonce-bound tests: save is unavailable until two tested
-// initial states and explicit confirmation; tests write no text packet.
-const imeAtom=testAtom('browser-IME','AV123456','CCCCCC123456',false,1004);
-const imeApp=devApp({chosen:imeAtom});await imeApp.chooseDevice();await imeApp.refreshIme();
-assert.equal(imeApp.imeCurrent(),'L');
-const method=imeApp.nodes.get('imeMethod'),testBtn=imeApp.nodes.get('imeTest'),saveBtn=imeApp.nodes.get('imeSave'),verified=imeApp.nodes.get('imeVerified');
-method.value='N';method.onchange();assert(saveBtn.disabled);await testBtn.onclick();assert(saveBtn.disabled);
-await testBtn.onclick();assert(saveBtn.disabled);verified.checked=true;verified.onchange();assert(!saveBtn.disabled);await saveBtn.onclick();assert.equal(imeApp.imeCurrent(),'N');
-assert(imeAtom.writes.filter(x=>typeof x==='string'&&x.startsWith('CFG|IME|T|N|')).length===2);
-assert(imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|S|N|')));
-assert(!imeAtom.writes.some(x=>typeof x==='string'&&x.startsWith('AT2|')));
-// New methods are unavailable on 1004; IME ON alone can never be saved.
-method.value='O';method.onchange();assert(testBtn.disabled&&saveBtn.disabled);
-imeApp.releaseDevice();
-const imeNew=testAtom('browser-IME-new','AV123456','DDDDDD123456',false,1005);
-const a5=devApp({chosen:imeNew});await a5.chooseDevice();await a5.refreshIme();
-const m5=a5.nodes.get('imeMethod'),t5=a5.nodes.get('imeTest'),s5=a5.nodes.get('imeSave'),v5=a5.nodes.get('imeVerified');
-m5.value='O';m5.onchange();assert(!t5.disabled&&s5.disabled);await t5.onclick();await t5.onclick();v5.checked=true;v5.onchange();assert(s5.disabled&&v5.disabled);
-assert(imeNew.writes.filter(x=>typeof x==='string'&&x.startsWith('CFG|IME|T|O|')).length===2);
-assert(!imeNew.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|S|O|')));
-for(const m of ['P','Q']){m5.value=m;m5.onchange();assert(!t5.disabled&&s5.disabled);await t5.onclick();await t5.onclick();assert(s5.disabled);v5.checked=true;v5.onchange();assert(!s5.disabled);await s5.onclick();assert.equal(a5.imeCurrent(),m);}
-a5.releaseDevice();
-console.log('IME candidate tests, two tests + explicit confirmation, authenticated persistence and no text transmission passed.');
+// Both old and updated hardware remain connectable without any retired IME
+// configuration commands. Users of configurable legacy builds see an update note.
+for(const build of [1004,1005,1006]){
+ const atom=testAtom('browser-fixed-'+build,'AV123456','CCCCCC123456',false,build);
+ const app=devApp({chosen:atom});await app.chooseDevice();assert(app.ready());
+ app.nodes.get('pref').onclick();
+ assert(!app.nodes.has('imePanel'));
+ assert(!atom.writes.some(x=>typeof x==='string'&&x.startsWith('CFG|IME|')));
+ assert.equal(app.nodes.get('encodingHelp').textContent.includes('OTA 1006'),build<1006);
+ app.releaseDevice();
+}
+console.log('IME OFF fixed: retired settings removed, legacy upgrade note and no configuration writes for OTA 1004–1006 passed.');
 
 // A newer release opens settings once per device/build, but does not start
 // transfer; old, pending, disconnected and busy devices never auto-open.
@@ -1005,10 +996,10 @@ otaLayoutNodes.get('settings').open=true;otaLayoutNodes.get('otaProgress').value
 const otaLayout=new Function('$',`let otaStatusChar={},otaWriteChar={},device={gatt:{connected:true}},rx={},otaInfo={build:1004,pending:false},otaRelease=null,otaReleaseState='ready',otaSettingsPinned=false,otaBusy=false,writing=false,speedBusy=false,bleConnecting=false,recording=false,starting=false,finishing=false,pending=0,scheduler={busy:false},otaPackage=null,otaCommitted=false,deviceBusy=()=>otaBusy,liveWorkPending=()=>false; `+otaRenderSource+`;return {render:renderOta,release:r=>{otaRelease=r;renderOta()},status:(info,busy=false)=>{otaInfo=info;otaBusy=busy;renderOta()},disconnect:()=>{device.gatt.connected=false;otaInfo=null;renderOta()},reset:()=>{otaSettingsPinned=false;$('otaPanel').open=false;renderOta()}}`)(id=>otaLayoutNodes.get(id));
 const otaPanel=otaLayoutNodes.get('otaPanel'),updateJump=otaLayoutNodes.get('settingsUpdateJump'),updateButton=otaLayoutNodes.get('otaInstall');
 otaLayout.reset();otaLayout.release({build:1004});assert(!otaPanel.open&&!otaPanel.classList.contains('is-priority')&&updateJump.hidden);
-otaLayout.release({build:1005,notes:'ATOK'});assert(otaPanel.open&&otaPanel.classList.contains('is-priority')&&!updateJump.hidden&&!updateButton.hidden&&!updateButton.disabled);assert.match(updateButton.textContent,/1005/);
+otaLayout.release({build:1006,notes:'IME OFF固定'});assert(otaPanel.open&&otaPanel.classList.contains('is-priority')&&!updateJump.hidden&&!updateButton.hidden&&!updateButton.disabled);assert.match(updateButton.textContent,/1006/);
 otaLayout.status({build:1004,pending:false},true);assert.equal(updateJump.textContent,'更新中');assert(updateButton.disabled);
-otaLayout.status({build:1005,pending:true});assert.equal(updateJump.textContent,'動作確認');assert(!otaLayoutNodes.get('otaConfirmRow').hidden&&updateButton.hidden);
-otaLayout.status({build:1005,pending:false});assert(updateJump.hidden&&otaPanel.classList.contains('is-priority')); // completion remains visible
+otaLayout.status({build:1006,pending:true});assert.equal(updateJump.textContent,'動作確認');assert(!otaLayoutNodes.get('otaConfirmRow').hidden&&updateButton.hidden);
+otaLayout.status({build:1006,pending:false});assert(updateJump.hidden&&otaPanel.classList.contains('is-priority')); // completion remains visible
 otaLayout.reset();assert(!otaPanel.open&&!otaPanel.classList.contains('is-priority')&&updateJump.hidden);
 otaLayout.disconnect();assert(updateJump.hidden&&updateButton.hidden);
 console.log('Settings layout: default collapsed setup, install priority, pending confirmation, busy controls and completion feedback passed.');

@@ -313,7 +313,7 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #pcInputGroup .setting-help{margin-bottom:3px}
 #pcInputGroup #deviceSettingsState{margin-top:2px}
 #pcInputGroup #encodingHelp{font-size:11px!important;margin:2px 0 0}
-#pcInputGroup #imePanel,#audioSettingsGroup #audioDetails{border-top:1px solid #edf1ee;margin-top:5px}
+#audioSettingsGroup #audioDetails{border-top:1px solid #edf1ee;margin-top:5px}
 #aiModelGroup .setting-row{padding:0}
 #aiModelGroup #documentSettingsTitle{font-weight:600}
 #usagePanel .settings-menu-body{font-size:13px}
@@ -399,18 +399,6 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <div class="setting-row"><label for="encoding">日本語入力方式<small id="encodingHelp"></small></label><select id="encoding"><option value="D">Windows 10進法</option><option id="encodingHex" value="H">Windows 16進法</option><option id="encodingMac" value="M">Mac Unicode</option></select></div>
 <div class="setting-row"><label for="speed">PCへの打鍵速度</label><select id="speed"><option value="0">標準</option><option value="1">中速</option><option value="2">高速</option><option id="speedFastest" value="3" selected>最速</option></select></div>
 <p class="setting-help" id="deviceSettingsState"></p>
-<details id="imePanel" class="settings-diagnostics"><summary><span class="settings-summary-label">Windows IME OFFの検証</span></summary>
-<p class="setting-help" id="imeState" role="status">本体の接続後に確認できます。</p>
-<div id="imeControls" hidden>
-<label class="setting-label" for="imeMethod">試す方式</label>
-<select id="imeMethod" class="api-input"><option value="L">IME OFF専用キー（標準）</option><option value="N">無変換キー</option><option value="J">ひらがな → 半角／全角（JIS）</option><option value="U">ひらがな → Alt＋&#96;（US）</option><option id="imeOnOnly" value="O">IME ON専用キー（検証のみ）</option><option id="imeOnJis" value="P">IME ON専用キー → 半角／全角（JIS）</option><option id="imeOnUs" value="Q">IME ON専用キー → Alt＋&#96;（US）</option><option value="0">手動でIMEをOFFにする</option></select>
-<p id="imeInstructions" class="setting-help">PCのメモ帳を開いて検証してください。</p>
-<button id="imeTest" class="action" type="button">選択した方式をテスト</button>
-<label class="setting-row"><span>両方の状態で動作を確認した</span><input id="imeVerified" type="checkbox"></label>
-<button id="imeSave" class="big" type="button" disabled>この方式を本体に保存</button>
-</div>
-<p id="imeMessage" class="setting-help" role="status"></p>
-</details>
 </section>
 <section id="aiModelGroup" class="settings-group" aria-labelledby="documentSettingsTitle">
 <div class="setting-row"><label for="proofModel"><span id="documentSettingsTitle">校閲・紹介状生成のモデル</span><small>音声・テキストに共通</small></label><select id="proofModel"><option value="gpt-5.4-mini">GPT-5.4 mini</option><option value="gpt-5.4">GPT-5.4</option></select></div>
@@ -507,8 +495,6 @@ let buttonEncodingSupported=false,macEncodingSupported=false,encodingChar=null,e
 let otaInfo=null,otaPackage=null,otaStatusChar=null,otaWriteChar=null,otaBusy=false,otaCommitted=false,otaCancel=false;
 let otaRelease=null,otaReleaseState='idle',otaDownloadController=null,otaReleasePromise=null,otaSettingsPinned=false;
 const promptedOtaReleases=new Set();
-const IME_METHODS=['L','N','J','U','P','Q','0'],IME_TEST_ONLY='O',IME_NEW_METHODS=['O','P','Q'],IME_LABELS={L:'IME OFF専用キー',N:'無変換キー',J:'ひらがな → 半角／全角',U:'ひらがな → Alt＋グレーブ',O:'IME ON専用キー（検証のみ）',P:'IME ON専用キー → 半角／全角',Q:'IME ON専用キー → Alt＋グレーブ',0:'手動OFF'};
-let imeCurrent=null,imeTestMethod=null,imeTestCount=0;
 let micOnly=false,level=0,proofCost=0;
 // Device registry contains only browser IDs, device identities and display names.
 // Pairing keys remain with the Bluetooth stack; never stored or uploaded here.
@@ -793,7 +779,7 @@ function update(){
  $('encoding').disabled=!hexSupported||(buttonEncodingSupported&&!encodingChar)||bleConnecting||writing||speedBusy||pending>0||recording||finishing;
  $('encodingMac').disabled=!macEncodingSupported;$('encodingHex').disabled=!hexSupported;$('speedFastest').disabled=!!shortRx&&!lineSupported;
  const encodingGuide=settings.encoding==='M'?'Mac：入力ソースにUnicode Hex Inputを選択。':settings.encoding==='H'?'Windows：16進数入力（EnableHexNumpad）の設定が必要。':'Windows：10進数Alt入力。';
- $('encodingHelp').textContent=encodingGuide+(buttonEncodingSupported?' 本体ボタンでも切替可能。':'');
+ $('encodingHelp').textContent=encodingGuide+(buttonEncodingSupported?' 本体ボタンでも切替可能。':'')+(settings.encoding!=='M'&&otaInfo?.build>=1004&&otaInfo.build<1006?' IME OFF固定にはOTA 1006への更新が必要です。':'');
  $('deviceSettingsState').textContent=!shortRx||!shortAck?'Bluetooth接続後に変更できます。':speedBusy||bleConnecting?'本体の設定を確認・反映中…':!encodingReady?'本体の入力方式を確認できません。再接続を試してください。':!hexSupported?'本体はWindows 10進法のみ対応。':'接続済み・変更は本体に反映されます。';
  $('autoSend').disabled=!encodingReady||bleConnecting||writing||speedBusy||pending>0;
  for(const b of $('historyList').querySelectorAll('button'))b.disabled=!encodingReady||!rx||!shortRx||!shortAck||bleConnecting||writing||speedBusy||recording||finishing||pending>0;
@@ -813,7 +799,6 @@ function update(){
   for(const id of ['start','send','proof','referral','speed','encoding','autoSend','ble','workflowLive','workflowSummary','save'])$(id).disabled=true;
  }
  renderOta();
- renderIme();
  renderConnection();
  scheduleNativeAuto();
 }
@@ -1143,13 +1128,13 @@ $('copy').onclick=async()=>{if($('copy').disabled)return;try{await navigator.cli
 function prefs(skipRelease=false){
  if($('pref').disabled||$('settings').open)return;
  // Return to the overview whenever settings is opened; advanced setup is opt-in.
- otaSettingsPinned=false;for(const id of ['audioDetails','imePanel','apiPanel','otaPanel','otaFileRow','usagePanel'])$(id).open=false;
+ otaSettingsPinned=false;for(const id of ['audioDetails','apiPanel','otaPanel','otaFileRow','usagePanel'])$(id).open=false;
  $('holdProof').value=settings.holdProof?'on':'off';
  $('terms').value=settings.terms;$('delay').value=settings.delay;$('pause').value=String(settings.pause);$('idleStop').value=String(settings.idleStop);$('proofModel').value=settings.proofModel==='gpt-5.4'?'gpt-5.4':'gpt-5.4-mini';
  $('features').textContent='ブラウザの対応状況：マイク '+(navigator.mediaDevices?.getUserMedia?'○':'×')+' ／ WebRTC '+(window.RTCPeerConnection?'○':'×')+' ／ Bluetooth '+(navigator.bluetooth?'○':'×');
  $('settingsNotice').textContent='';$('settingsNotice').hidden=true;
  $('apiServer').value=serverURL;$('apiAccessCode').value='';$('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';$('apiSaveCode').checked=saveCodePreference;
- $('settings').showModal();$('settingsScroll').scrollTop=0;watchButtonEncoding();update();if(skipRelease!==true)void refreshRelease();void refreshIme();
+ $('settings').showModal();$('settingsScroll').scrollTop=0;watchButtonEncoding();update();if(skipRelease!==true)void refreshRelease();
 }
 function saveLocalPreferences(){
  settings.terms=String($('terms').value||'').slice(0,500);
@@ -1762,7 +1747,7 @@ function watchManual(baseline,total){
  }
  metricTimer=setTimeout(poll,350);
 }
-function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;imeCurrent=null;resetImeTest();if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
+function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
 async function detectCaps(){
  lineSupported=false;hexSupported=false;buttonEncodingSupported=false;macEncodingSupported=false;encodingReady=false;
  if(!shortRx||!shortAck)return;
@@ -1998,70 +1983,6 @@ async function checkedReleasePackage(bytes,release,current){
  if(pack.build!==release.build||(await digest(pack.image)).some((b,i)=>b!==pack.digest[i]))throw Error('配信ファイルのバージョンまたは内容が不正です');
  return pack;
 }
-function resetImeTest(){imeTestMethod=null;imeTestCount=0;$('imeVerified').checked=false;$('imeMessage').textContent=''}
-function imeAvailable(){return !!(otaInfo?.build>=1004&&shortRx&&shortAck&&device?.gatt?.connected&&encodingReady&&settings.encoding!=='M')}
-function imeMethodSupported(method){return (IME_METHODS.includes(method)||method===IME_TEST_ONLY)&&(!IME_NEW_METHODS.includes(method)||otaInfo?.build>=1005)}
-function renderIme(){
- const connected=!!shortRx&&!!device?.gatt?.connected,available=imeAvailable(),busy=deviceBusy();
- $('imeControls').hidden=!available;
- $('imeState').textContent=!connected?'Bluetooth接続後に確認できます。':settings.encoding==='M'?'Mac Unicode設定ではWindows用IME操作は行いません。':!otaInfo||otaInfo.build<1004?'候補の検証にはOTA 1004以降が必要です。現在の本体はIME OFF専用キーを使用します。':imeCurrent?'現在：'+IME_LABELS[imeCurrent]:'本体の設定を確認中、または未取得です。';
- const newSupport=otaInfo?.build>=1005;
- for(const id of ['imeOnOnly','imeOnJis','imeOnUs'])$(id).disabled=!newSupport;
- const method=$('imeMethod').value,supported=imeMethodSupported(method),diagnostic=method===IME_TEST_ONLY,verified=imeTestMethod===method&&imeTestCount>=2;
- $('imeInstructions').textContent=!supported&&IME_NEW_METHODS.includes(method)?'この候補はOTA 1005以降で使えます。':diagnostic?'PCのメモ帳で「A」→「あ」になり、「あ」からもう一度実行しても「あ」のままになるか確認してください。これは検証専用で保存できません。':'PCのメモ帳を開き、①「あ」→「A」になること、②「A」から試しても「A」のままであることを確認してください。候補によっては記号が入力される場合があります。';
- $('imeMethod').disabled=!available||busy;
- $('imeTest').disabled=!available||busy||!supported||method==='0';
- $('imeVerified').disabled=!available||busy||!supported||!verified||method==='0'||diagnostic;
- $('imeSave').disabled=!available||busy||!supported||diagnostic||!IME_METHODS.includes(method)||(method!=='0'&&(!verified||!$('imeVerified').checked));
-}
-async function imeRequest(action,method=''){
- if(!imeAvailable()||deviceBusy())throw Error('本体接続とWindows入力方式を確認してください');
- if(action!=='G'&&(!imeMethodSupported(method)||(action==='S'&&!IME_METHODS.includes(method))||(action==='T'&&method==='0')))throw Error('この本体では選択した操作を実行できません');
- const selected=device,ch=shortRx,st=shortAck,id=freshId();
- speedBusy=true;stopEncodingWatch();stopMetricWatch();update();
- try{
-  await encodingReadInFlight;await metricReadInFlight;
-  const before=await ack.readValue();if(before.byteLength&&before.getUint8(0)===3)throw Error('本体に未入力の文章があります');
-  if(device!==selected||!selected.gatt.connected)throw Error('接続が変わりました');
-  await writeString(ch,'CFG|IME|'+action+'|'+(method?method+'|':'')+id);
-  const deadline=performance.now()+5000;
-  do{
-   if(device!==selected||!selected.gatt.connected)throw Error('Bluetooth接続が切れました');
-   const reply=await readString(st),parts=reply.split('|');
-   if(device!==selected||!selected.gatt.connected)throw Error('Bluetooth接続が切れました');
-   if(parts.length===5&&parts[0]==='IME'&&parts[1]===action&&(IME_METHODS.includes(parts[2])||(action==='T'&&parts[2]===IME_TEST_ONLY))&&imeMethodSupported(parts[2])&&(!method||parts[2]===method)&&parts[3]===String(id)){
-    if(parts[4]==='OK')return parts[2];if(parts[4]==='ERR')throw Error('本体がキー操作を実行できません');
-   }
-   await sleep(100);
-  }while(performance.now()<deadline);
-  throw Error('本体の応答を確認できません');
- }finally{speedBusy=false;if($('settings').open)watchButtonEncoding();update()}
-}
-async function refreshIme(){
- if(!imeAvailable()||deviceBusy())return;
- try{imeCurrent=await imeRequest('G');$('imeMethod').value=imeCurrent;resetImeTest()}catch(e){$('imeMessage').textContent=e.message}
- renderIme();
-}
-$('imePanel').addEventListener('toggle',()=>{if($('imePanel').open&&!imeCurrent)void refreshIme()});
-$('imeMethod').onchange=()=>{resetImeTest();renderIme()};
-$('imeVerified').onchange=renderIme;
-$('imeTest').onclick=async()=>{
- if($('imeTest').disabled)return;
- const method=$('imeMethod').value;
- try{
-  if(await imeRequest('T',method)!==method)throw Error('キーを確認できません');
-  if(imeTestMethod!==method){imeTestMethod=method;imeTestCount=0}
-  imeTestCount++;$('imeVerified').checked=false;
-  $('imeMessage').textContent=method===IME_TEST_ONLY?(imeTestCount>=2?'IME ONキーを2回送信しました。両方とも「あ」になったか確認してください。':'IME ONキーを送信しました。「あ」の状態からもう一度試してください。'):(imeTestCount>=2?'キー信号を2回送信しました。PCが両方ともAになったか確認してください。':'キー信号を送信しました。PCの表示を確認し、Aの状態からもう一度テストしてください。');
- }catch(e){resetImeTest();$('imeMessage').textContent=e.message}
- renderIme();
-};
-$('imeSave').onclick=async()=>{
- if($('imeSave').disabled)return;
- const method=$('imeMethod').value;
- try{imeCurrent=await imeRequest('S',method);resetImeTest();$('imeMessage').textContent='本体に保存しました。'+IME_LABELS[imeCurrent]}
- catch(e){$('imeMessage').textContent=e.message}renderIme();
-};
 $('otaCheck').onclick=()=>void refreshRelease();
 $('otaInstall').onclick=async()=>{
  if($('otaInstall').disabled||!otaRelease||!otaInfo)return;
