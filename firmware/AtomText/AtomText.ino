@@ -50,8 +50,6 @@ uint16_t buf[300], countChars=0, expected=0, checksum=0, hash16=0;
 std::atomic<int> speedIndex{3};
 // 0: Windows decimal, 1: Windows hexadecimal, 2: macOS Unicode Hex Input.
 std::atomic<int> encodingMode{0};
-std::atomic<char> imeMethod{'L'};
-at1::ImeCommand pendingImeTest; // guarded; main loop owns USB HID
 std::atomic<int> state{0}; // idle, receiving, ready, typing
 std::atomic<bool> lost{false};
 uint32_t since;
@@ -120,28 +118,10 @@ class ShortcutReceiver : public BLECharacteristicCallbacks {
       }
       c->setValue("");xSemaphoreGive(guard);return;
     }
-    at1::ImeCommand ime;
-    if(at1::imeCommand(c->getData(),c->getLength(),ime)){
-      if(authOk&&connected&&!lost&&state==0){
-        char reply[48];const char method=ime.action=='G'?imeMethod.load():ime.method;
-        if(ime.action=='G'){
-          snprintf(reply,sizeof reply,"IME|G|%c|%lu|OK",method,(unsigned long)ime.id);
-          shortAck->setValue(reply);
-        }else if(encodingMode.load()==2||!bool(USB)){
-          snprintf(reply,sizeof reply,"IME|%c|%c|%lu|ERR",ime.action,method,(unsigned long)ime.id);
-          shortAck->setValue(reply);
-        }else if(ime.action=='S'){
-          const bool ok=encodingPrefsReady&&encodingPrefs.putUChar("ime",uint8_t(method))==1;
-          if(ok)imeMethod=method;
-          snprintf(reply,sizeof reply,"IME|S|%c|%lu|%s",method,(unsigned long)ime.id,ok?"OK":"ERR");
-          shortAck->setValue(reply);
-        }else{
-          // No HID inside the BLE callback. Reserve the idle state for the test.
-          pendingImeTest=ime;state=3;
-          snprintf(reply,sizeof reply,"IME|T|%c|%lu|WAIT",method,(unsigned long)ime.id);
-          shortAck->setValue(reply);
-        }
-      }
+    // OTA 1006 uses only the dedicated IME OFF key. Consume obsolete
+    // commands from cached consoles without changing configuration or HID state.
+    if(at1::retiredImeCommand(c->getData(),c->getLength())){
+      if(authOk&&connected&&!lost&&state==0)shortAck->setValue("ERROR|IME_FIXED");
       c->setValue("");xSemaphoreGive(guard);return;
     }
     if(at1::capsCommand(c->getData(),c->getLength())){
@@ -284,7 +264,9 @@ void setup(){
   if(encodingPrefsReady){
     int saved=encodingPrefs.isKey("mode")?encodingPrefs.getUChar("mode",0):(encodingPrefs.getBool("hex",false)?1:0);
     encodingMode=(saved>=0&&saved<=2)?saved:0;
-    const char stored=char(encodingPrefs.getUChar("ime",'L'));if(at1::validImeMethod(stored))imeMethod=stored;
+    // Remove only the retired IME choice; preserve mode and Bluetooth bonds.
+    // Even if NVS cleanup fails, prepareInput has no configurable method.
+    if(encodingPrefs.isKey("ime"))encodingPrefs.remove("ime");
   }
   kb.begin();USB.begin();
   atpair::identityFromEspMac(ESP.getEfuseMac(),deviceUid,advName);
@@ -374,7 +356,7 @@ uint16_t typeText(bool shortcut,bool automatic=false){
   auto mayType=[&](){return (shortcut||!lost)&&digitalRead(BTN)&&(!automatic||bool(USB));};
   // Once for each accepted transfer, at every speed, never at boot/connect.
   if(!countChars||!mayType())return 0;
-  if(!at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);},imeMethod.load()))return 0;
+  if(!at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);}))return 0;
   for(;i<countChars&&mayType();++i){
     uint16_t u=buf[i];
     if(selected==3){
@@ -402,7 +384,7 @@ void publishMetric(int speed,uint16_t attempted,uint16_t total,uint32_t elapsed,
 void loop(){
   static int last=-1,lastEncoding=-1;static bool armed=false;
   xSemaphoreTake(guard,portMAX_DELAY);
-  if(lost.exchange(false)){pendingImeTest={};if(source!=SHORTCUT)resetText();BLEDevice::startAdvertising();}
+  if(lost.exchange(false)){if(source!=SHORTCUT)resetText();BLEDevice::startAdvertising();}
   // Expire the pairing window even if a central has connected but not authenticated.
   if(pairing.opened.load()&&!pairing.open(millis())){
     pairing.close();if(connected&&!authOk&&pairing.needsWindow())rejectPeer();
@@ -415,19 +397,6 @@ void loop(){
     // Never process text, change modes, or run USB HID while updating.
     if(ota.active())rgbLedWrite(LED,25,12,0);else idleLed();
     xSemaphoreGive(guard);last=-1;delay(10);return;
-  }
-  if(pendingImeTest.action=='T'){
-    const auto test=pendingImeTest;pendingImeTest={};
-    const int mode=encodingMode.load();
-    const bool can=state==3&&authOk&&connected&&!lost&&bool(USB)&&mode!=2;
-    xSemaphoreGive(guard);
-    const bool ok=can&&at1::testImeInput(mode,sendKeyReport,[](unsigned ms){delay(ms);},test.method);
-    xSemaphoreTake(guard,portMAX_DELAY);
-    if(authOk&&connected&&!lost){
-      char reply[48];snprintf(reply,sizeof reply,"IME|T|%c|%lu|%s",test.method,(unsigned long)test.id,ok?"OK":"ERR");
-      shortAck->setValue(reply);
-    }
-    state=0;xSemaphoreGive(guard);delay(10);return;
   }
   if((state==1||state==2)&&millis()-since>30000)resetText();
   int s=state;

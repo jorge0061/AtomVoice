@@ -32,60 +32,25 @@ inline int encodingCommand(const uint8_t *p,size_t n){
   if(n!=9||memcmp(p,"CFG|ENC|",8))return -1;
   return p[8]=='D'?0:p[8]=='H'?1:p[8]=='M'?2:-1;
 }
-// Windows Japanese keyboard's explicit IME ON/OFF (HID LANG1/LANG2), not toggles.
+// Windows Japanese keyboard's explicit IME OFF (HID LANG2), not a toggle.
 // https://learn.microsoft.com/windows-hardware/design/component-guidelines/keyboard-japan-ime
-constexpr uint8_t WIN_IME_ON = 0x90;
 constexpr uint8_t WIN_IME_OFF = 0x91;
 constexpr unsigned IME_HOLD_MS = 100;
 constexpr unsigned IME_SETTLE_MS = 80;
 constexpr char FIRMWARE_VERSION[] = "VER|C124|OTA" ATOM_STRINGIFY(ATOM_OTA_BUILD);
 inline bool versionCommand(const uint8_t *p,size_t n){return n==11&&!memcmp(p,"CFG|VERSION",11);}
-// Persist one user-verified method. Never assume a toggle alone means OFF.
-// L=dedicated LANG2; N=Muhenkan; J=Kana then JIS toggle; U=Kana then US Alt+grave;
-// P=dedicated ON then JIS toggle; Q=dedicated ON then US toggle; 0=manual.
-// O is diagnostic-only: never persist ON alone as a pre-input method.
-inline bool validImeMethod(char m){return m=='L'||m=='N'||m=='J'||m=='U'||m=='P'||m=='Q'||m=='0';}
-inline bool validImeTest(char m){return m=='O'||(m!='0'&&validImeMethod(m));}
-struct ImeCommand {char action=0,method=0;uint32_t id=0;};
-inline bool imeCommand(const uint8_t *p,size_t n,ImeCommand& out){
-  if(n!=16&&n!=18)return false;
-  if(memcmp(p,"CFG|IME|",8)||p[9]!='|')return false;
-  const char a=p[8];size_t start=10;char m=0;
-  if(a=='G'){if(n!=16)return false;}
-  else if(a=='T'||a=='S'){if(n!=18||p[11]!='|'||!(a=='T'?validImeTest(p[10]):validImeMethod(p[10])))return false;m=p[10];start=12;}
-  else return false;
-  uint32_t id=0;for(size_t i=start;i<n;i++){if(p[i]<'0'||p[i]>'9')return false;id=id*10+p[i]-'0';}
-  if(id<100000)return false;
-  out={a,m,id};return true;
-}
+// Ignore retired diagnostic/configuration messages without interpreting them
+// as text or disturbing an in-progress transfer from an older cached console.
+inline bool retiredImeCommand(const uint8_t *p,size_t n){return n>=8&&!memcmp(p,"CFG|IME|",8);}
 template<class Send, class Wait>
-inline bool imeKey(uint8_t mods,uint8_t key,Send send,Wait wait){
-  const bool pressed=send(mods,key);
+inline bool prepareInput(int mode,Send send,Wait wait){
+  if(mode==2)return true; // Never send a Windows input-mode key on Mac.
+  if(mode!=0&&mode!=1)return false;
+  const bool pressed=send(0,WIN_IME_OFF);
   if(pressed)wait(IME_HOLD_MS);
   const bool released=send(0,0); // release even if press failed
   if(!pressed||!released)return false;
   wait(IME_SETTLE_MS);return true;
-}
-template<class Send, class Wait>
-inline bool prepareInput(int mode, Send send, Wait wait,char method='L'){
-  if(mode==2)return true; // Never issue a Windows input-mode key on Mac.
-  if((mode!=0&&mode!=1)||!validImeMethod(method))return false;
-  if(method=='0')return true;
-  if(method=='L')return imeKey(0,WIN_IME_OFF,send,wait);
-  if(method=='N')return imeKey(0,0x8b,send,wait); // International5 (Muhenkan)
-  // Candidate only: validate from both ON and OFF before selecting.
-  if(method=='P'||method=='Q'){
-    if(!imeKey(0,WIN_IME_ON,send,wait))return false;
-    wait(200); // allow the input method to settle before toggling
-    return imeKey(method=='Q'?0x04:0,0x35,send,wait);
-  }
-  return imeKey(0,0x88,send,wait)&&imeKey(method=='U'?0x04:0,0x35,send,wait);
-}
-template<class Send, class Wait>
-inline bool testImeInput(int mode,Send send,Wait wait,char method){
-  if(mode!=0&&mode!=1)return false;
-  if(method=='O')return imeKey(0,WIN_IME_ON,send,wait);
-  return validImeTest(method)&&prepareInput(mode,send,wait,method);
 }
 // Non-ASCII Windows Alt-code HID keys. Hex starts with keypad plus (0x57).
 // Digits use the keypad; A-F use the main keyboard with Alt held.

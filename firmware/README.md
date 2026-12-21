@@ -1,6 +1,6 @@
 # AtomText firmware — C124
 
-Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 adds test-only explicit IME ON (LANG1) and two ON-then-toggle candidates. The source is a release candidate until compiled, signed and verified on hardware.
+Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 added test-only IME ON and ON-then-toggle candidates. OTA 1006 removes all IME configuration and restores fixed IME OFF. The source is a release candidate until compiled, signed and verified on hardware.
 
 ## Build / release
 
@@ -20,8 +20,9 @@ Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows 
 
 ## Windows IME OFF
 
-- Default L = dedicated LANG2. Settings allow testing N = Muhenkan, J = Kana then JIS toggle, U = Kana then US Alt+grave, and manual OFF. Test each from both IME ON and OFF in Notepad; persist only a verified method. The USB acknowledgement means key reports were sent, not that Windows IME changed. Mac mode never sends these Windows keys. OTA 1005 adds O = explicit ON (test only, cannot be saved), P = explicit ON then JIS half/full, Q = explicit ON then US Alt+grave. First test O from A and あ; only use P/Q if both initial states end in A and actual text input succeeds.
-- Core host tests exercise command parsing and key sequences; the PC itself is the authority on which method works.
+- OTA 1006 sends only the dedicated LANG2 IME OFF report (0x91), once before each accepted Windows decimal/hex transfer, regardless of speed. No setting, diagnostic, or toggle remains. The former NVS IME choice is ignored and removed; the Windows/Mac encoding mode and Bluetooth bonds are preserved.
+- Mac Unicode mode sends no Windows IME key. A USB acknowledgement means the key report was sent, not that Windows or an editor applied it. The owner reported that LANG2 worked in Notepad with Microsoft IME but not in the electronic medical record editor; ATOK and explicit ON were ineffective. When necessary, manually turn IME OFF in the target editor before sending. Test with non-patient text.
+- Retired CFG|IME messages from an older cached console are consumed without triggering HID, changing settings, or interrupting a pending transfer. Host tests cover the exact OFF sequence, failure release, invalid modes, and Mac exclusion.
 
 ## Host tests
 

@@ -30,7 +30,7 @@ int main(){
   assert(versionCommand((const uint8_t*)"CFG|VERSION",11));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIONX",12));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIO",10));
-  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1005"));
+  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1006"));
   // Explicit Windows IME OFF down/hold/up once, settle; no key in Mac mode.
   for(int mode=0;mode<=2;++mode){
     std::vector<unsigned> events;
@@ -46,38 +46,15 @@ int main(){
     assert(!prepareInput(0,[&](uint8_t,uint8_t key){assert(key==(calls?0:0x91));return ++calls!=fail;},[&](unsigned){++waits;}));
     assert(calls==2&&waits==(fail==1?0:1));
   }
-  ImeCommand ic;
-  auto ime=[&](const char* s){return imeCommand((const uint8_t*)s,strlen(s),ic);};
-  assert(ime("CFG|IME|G|123456")&&ic.action=='G'&&ic.id==123456);
-  assert(ime("CFG|IME|T|N|123456")&&ic.method=='N');
-  assert(ime("CFG|IME|S|0|123456")&&ic.method=='0');
-  assert(ime("CFG|IME|T|O|123456")&&ic.method=='O');
-  assert(!ime("CFG|IME|S|O|123456")&&!validImeMethod('O'));
-  assert(ime("CFG|IME|T|P|123456")&&ic.method=='P');
-  assert(ime("CFG|IME|S|Q|123456")&&ic.method=='Q');
-  assert(!ime("CFG|IME|T|0|123456")&&!ime("CFG|IME|T|X|123456")&&!ime("CFG|IME|G|023456")&&!ime("CFG|IME|G|12345"));
-  for(char method:std::string("LNJUPQ0")){
-    std::vector<unsigned> keys;
-    auto send=[&](uint8_t mods,uint8_t k){keys.push_back((unsigned(mods)<<8)|k);return true;};
-    assert(prepareInput(0,send,[](unsigned){},method));
-    if(method=='L')assert((keys==std::vector<unsigned>{0x91,0}));
-    if(method=='N')assert((keys==std::vector<unsigned>{0x8b,0}));
-    if(method=='J')assert((keys==std::vector<unsigned>{0x88,0,0x35,0}));
-    if(method=='U')assert((keys==std::vector<unsigned>{0x88,0,0x435,0}));
-    if(method=='P')assert((keys==std::vector<unsigned>{0x90,0,0x35,0}));
-    if(method=='Q')assert((keys==std::vector<unsigned>{0x90,0,0x435,0}));
-    if(method=='0')assert(keys.empty());
-    keys.clear();assert(prepareInput(2,send,[](unsigned){},method)&&keys.empty());
+  // Cached consoles cannot select other IME methods or send diagnostic keys.
+  for(auto old:{"CFG|IME|G|123456","CFG|IME|T|O|123456","CFG|IME|T|P|123456","CFG|IME|S|N|123456","CFG|IME|S|0|123456","CFG|IME|S|L|123456"}){
+    assert(retiredImeCommand((const uint8_t*)old,strlen(old)));
+    Frame rejected{};assert(!parse((const uint8_t*)old,strlen(old),rejected));
   }
-  {
-    std::vector<unsigned> keys;
-    auto send=[&](uint8_t mods,uint8_t k){assert(mods==0);keys.push_back(k);return true;};
-    assert(testImeInput(0,send,[](unsigned){},'O'));
-    assert((keys==std::vector<unsigned>{0x90,0}));
-    keys.clear();assert(!prepareInput(0,send,[](unsigned){},'O')&&keys.empty());
-    assert(!testImeInput(2,send,[](unsigned){},'O')&&keys.empty());
-    unsigned calls=0;assert(!prepareInput(0,[&](uint8_t,uint8_t){return ++calls!=1;},[](unsigned){},'P')&&calls==2);
-  }
+  assert(!retiredImeCommand((const uint8_t*)"CFG|ENC|D",9));
+  unsigned invalidCalls=0;
+  assert(!prepareInput(3,[&](uint8_t,uint8_t){++invalidCalls;return true;},[](unsigned){}));
+  assert(invalidCalls==0);
   auto check=[](uint16_t u,bool hex,std::vector<uint8_t> expected){
     auto c=altCode(u,hex);assert(std::vector<uint8_t>(c.keys,c.keys+c.len)==expected);
   };
