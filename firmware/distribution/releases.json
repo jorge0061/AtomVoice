@@ -22,6 +22,13 @@
       "bytes": 1036014,
       "sha256": "a53ff857264afabd3467d8ed8f95a1caa62fe715a9e8815977a0ad80700c3c49",
       "notes": "Windows送信前のIME OFF専用キーに統一。IME検証・切替設定を廃止。カルテのIMEがOFFにならない場合は、PC側で手動でOFFにしてください。"
+    },
+    {
+      "build": 1007,
+      "file": "AtomText-OTA1007-C124.atomota",
+      "bytes": 1036252,
+      "sha256": "4db9b72f4aaefbb2ac01b4db3004175cf291c1a725601a4cb85b63daeff17e4d",
+      "notes": "Bluetooth未接続時は消灯、接続済みで待機中は入力モード色で点灯。ペアリング終了時に消灯のままになる問題を修正。既存のペアリングと入力設定を維持。"
     }
   ]
 }

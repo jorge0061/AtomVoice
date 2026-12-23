@@ -109,3 +109,13 @@ Client: disconnected startup, HTTPS Worker restriction, rejection of API-key pas
 - Node模擬BLE：初回・履歴なし・履歴1台・複数台で同じブラウザ機器選択を使用し、独自の登録／許可一覧を挟まない。選択キャンセルで既存接続を維持し、同一端末を選ぶ場合は再接続不要。既知のブラウザIDに対する個体ID不一致と固有名不一致を拒否し、認証失敗時に書き込み不可、履歴消去後も同じ接続経路が利用可能、旧版とOTA後のキャッシュされたGATT属性を検証。
 - 本体の暗号化・ボンド・60秒の新規ペアリング受付制限、OTA再接続は変更なし。OSのボンド情報はWebから列挙／削除せず、ブラウザ側の履歴は許可リストではない。
 - 実機Bluefyでの表示・接続タップ数・初回のOSペアリング表示は未検証。
+
+
+## OTA 1007 / Authenticated connection LED
+
+The idle RGB color previously depended on changes in the queued-text or encoding state, allowing a dark half of the pairing blink to persist after authentication until the first transfer. The loop now derives the desired color from current authenticated connection, pairing, mode, transfer and OTA state every iteration and suppresses duplicate RGB writes. No BLE authentication, pairing gate, HID sequence, NVS key or update partition changes.
+
+- Host LED tests passed: disconnected/unauthenticated idle is dark; authenticated reconnect lights each mode without a transfer; authentication during either half of the pairing blink restores mode color; window expiry turns it off; receiving, ready, typing and update colors remain distinct.
+- Existing host protocol, pairing and OTA tests and console JS regression tests passed.
+- Physical hardware verification is pending: test pairing from both blink phases, normal reconnect without sending text, disconnect/reconnect in all three modes, and a non-patient HID send before confirming the OTA.
+- GitHub Actions ESP32 core 3.2.0 compile passed; signed OTA 1007 app package validated against the existing public key, build marker and release manifest by the console build.
