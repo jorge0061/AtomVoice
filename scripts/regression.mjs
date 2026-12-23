@@ -88,12 +88,12 @@ let redirectDiagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(rout
 let diagnostic=await runRoute({},'/judge-test',jevEnv);
 assert.equal(routeCalls.length,1);assert.equal(diagnostic.status,'passed');assert.equal(diagnostic.natural,.99);assert.equal(diagnostic.suspect,.01);
 assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});
-for(let caseId=1;caseId<=16;caseId++){
+for(let caseId=1;caseId<=20;caseId++){
  const sample=await runRoute({caseId},'/judge-test',jevEnv);
  assert.equal(routeCalls.length,1);assert.equal(sample.caseId,caseId);assert.equal(sample.expected,caseId%2?'clean':'review');
  assert.equal(JSON.parse(routeCalls[0].body.state).target,sample.target);
 }
-for(const bad of [{caseId:0},{caseId:17},{caseId:'1'},{caseId:1,text:'arbitrary'}]){
+for(const bad of [{caseId:0},{caseId:21},{caseId:'1'},{caseId:1,text:'arbitrary'}]){
  const rejected=await runRoute(bad,'/judge-test',jevEnv);assert.equal(routeCalls.length,0);assert.match(rejected.error,/定型文/);
 }
 diagnostic=await runRoute({text:'this must not leave the Worker'},'/judge-test',jevEnv);assert.equal(routeCalls.length,0);assert.match(diagnostic.error,/定型文/);
@@ -108,7 +108,15 @@ const jevSavedMock=globalThis.fetch;const netCalls=[];globalThis.fetch=async(url
 };
 diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'network');assert.equal(diagnostic.detail,'dns');assert.deepEqual(diagnostic.models,{status:'reachable',httpStatus:200});
 assert.deepEqual(netCalls.map(x=>x.method),['POST','GET']);assert(netCalls.every(x=>x.redirect==='manual'));assert(!JSON.stringify(diagnostic).includes(jevEnv.TYPESAFE_API_KEY));globalThis.fetch=jevSavedMock;
-for(const body of [{text:'脈拍35回',clinical:true},{text:'【要確認：不明】',clinical:true},{text:natural}]){
+jevResult=nouls(.99,.01);
+for(const text of ['脈拍35回','3月14日受診','尿量1350 mL/day','LVEF35%']){
+ routed=await runRoute({text,clinical:true,model:'auto-jev'},'/proof',jevEnv);
+ assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/systemone$/);assert.equal(routed.text,text);assert.equal(routed.route,'fast-pass');
+}
+jevResult=nouls(.4,.8);routed=await runRoute({text:'入尿導心電図、LVEF35%',clinical:true,model:'auto-jev'},'/proof',jevEnv);
+assert.equal(routeCalls.length,2);assert.equal(routed.route,'sol-review');
+jevResult=nouls(.99,.01);
+for(const body of [{text:'【要確認：不明】',clinical:true},{text:'35？',clinical:true},{text:natural}]){
  routed=await runRoute({...body,model:'auto-jev'},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
 }
 routed=await runRoute({text:natural,model:'auto-jev',clinical:true});assert.equal(routeCalls.length,0);assert.match(routed.error,/TYPESAFE_API_KEY/);
@@ -531,13 +539,17 @@ hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();
 // Cancel and short release before mic permission resolution: no upload or leaked mic.
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
 hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
-// Numeric guard retains the proposal AND original but blocks automatic send.
+// Auto mode sends the protected recognition original and retains the proposal.
 const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-5.4-mini',cost:0});
 await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
-assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'unsent');assert.equal(review.sendCalls.length,0);assert(!review.app.state().liveArmed);
-const checkBubble=review.nodes.get('liveList').children[0];assert.equal(checkBubble.dataset.review,'true');assert.match(checkBubble.children[2].textContent,/駆出率35%/);assert(!checkBubble.children[2].hidden);
-checkBubble.onclick();assert(review.nodes.get('ask').open);review.nodes.get('no').onclick();await flushTick();assert.equal(review.sendCalls.length,0);assert.equal(review.app.getRows()[0].state,'unsent');
-review.nodes.get('liveMove').onclick();assert.equal(review.nodes.get('field').value,'駆出率53%。');assert(!review.nodes.get('numberReview').hidden);assert.match(review.nodes.get('numberDetails').textContent,/35.*53/);assert.match(review.nodes.get('msg').textContent,/要確認/);assert.equal(review.app.getRows()[0].state,'moved');assert.equal(review.sendCalls.length,0);
+assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'sent');assert.deepEqual(review.sendCalls,['駆出率35%。']);assert(review.app.state().liveArmed);
+const checkBubble=review.nodes.get('liveList').children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率35%。');assert.match(checkBubble.children[2].textContent,/校閲案：駆出率53%/);assert(!checkBubble.children[2].hidden);
+checkBubble.onclick();assert(review.nodes.get('ask').open);review.nodes.get('no').onclick();await flushTick();assert.equal(review.sendCalls.length,1);assert.equal(review.app.getRows()[0].state,'sent');
+// Auto off retains editable candidate, numeric warning and manual transmission path.
+review.nodes.get('liveAuto').onclick();assert(!review.app.state().liveArmed);
+await review.app.holdStart();review.tick();const reviewedManual=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewedManual;await flushTick();
+assert.equal(review.app.getRows().at(-1).state,'unsent');
+review.nodes.get('liveMove').onclick();assert.equal(review.nodes.get('field').value,'駆出率53%。');assert(!review.nodes.get('numberReview').hidden);assert.match(review.nodes.get('numberDetails').textContent,/35.*53/);assert.match(review.nodes.get('msg').textContent,/要確認/);assert.equal(review.app.getRows().at(-1).state,'moved');assert.equal(review.sendCalls.length,1);
 hold.app.setRecordMode('continuous');assert(!hold.app.usesHold());
 hold.app.setRecordMode('hold');assert(hold.app.usesHold());
 review.app.releaseWarmMic();
@@ -557,9 +569,9 @@ await worker.fetch(req('/proof',{text:'架空の校閲対象。',clinical:true,c
 assert.deepEqual(JSON.parse(clinicalBody.input),{reference:'前'.repeat(360),following:'後'.repeat(180),target:'架空の校閲対象。'});assert.match(clinicalBody.instructions,/followingも同様に補わず/);
 await worker.fetch(req('/proof',{text:'架空の文。',context:'前'.repeat(400),following:'後'.repeat(200)}),env);assert(!clinicalBody.instructions.includes('【数字への誤認識】'));assert.deepEqual(JSON.parse(clinicalBody.input),{reference:'前'.repeat(180),target:'架空の文。'});
 
-function clinicalQueue(){
+function clinicalQueue(sendFlagged=false){
  const rows=[],sent=[],calls=[],gates=[],warnings=[],contexts=[];
- const q=makeLive({rows,armed:true,canSend:()=>true,change(){},halt:s=>warnings.push(s),send:async text=>{sent.push(text);return true},
+ const q=makeLive({rows,armed:true,sendFlagged,canSend:()=>true,change(){},halt:s=>warnings.push(s),warn:s=>warnings.push(s),send:async text=>{sent.push(text);return true},
  review:(raw,signal,context,following)=>{calls.push(raw);contexts.push({context,following});return new Promise(resolve=>gates.push(resolve))}});
  const ack=(id,previous_item_id,context_group)=>q.event({type:'input_audio_buffer.committed',item_id:id,previous_item_id,context_group});
  const final=(id,transcript)=>q.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript});
@@ -587,9 +599,18 @@ cq.gates.shift()({text:'当院救急外来【要確認：9級外来】へ。検�
 assert.equal(cq.rows.length,1);assert.equal(cq.rows[0].text,'当院救急外来【要確認：9級外来】へ。検査予定。');assert.equal(cq.rows[0].original,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].context,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].following,'');assert.equal(cq.sent.length,0);
 cq.gates.shift()({text:'胸部絞扼感を認める。'});await flushTick();assert.equal(cq.contexts[2].context,'');cq.gates.shift()({text:'新しい録音。'});await flushTick();assert.equal(cq.sent.length,0);
 cq=clinicalQueue();cq.ack('a',null);cq.final('a','安定狭心症を考える。');await flushTick();cq.gates.shift()({text:'不安定狭心症を考える。',meaningWarning:true});await flushTick();assert(cq.rows[0].reviewRequired&&cq.rows[0].original==='安定狭心症を考える。');assert.equal(cq.sent.length,0);
+// Explicit auto mode continues through uncertainty, but never auto-inserts
+// detected numeric/clinical changes; recognition/processing errors still halt.
+cq=clinicalQueue(true);cq.ack('a',null);cq.ack('b','a');cq.final('a','急性心症を疑う。');cq.final('b','胸痛なし。');await flushTick();
+cq.gates.shift()({text:'急性心症【要確認：急性心症】を疑う。',uncertain:true});await flushTick();assert(cq.q.auto);assert(cq.rows[0].reviewRequired);assert.deepEqual(cq.sent,['急性心症【要確認：急性心症】を疑う。']);
+cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,2);assert(cq.rows.every(r=>r.state==='sent'));
+cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','安定狭心症を考える。');await flushTick();cq.gates.shift()({text:'不安定狭心症を考える。',meaningWarning:true});await flushTick();assert.deepEqual(cq.sent,['安定狭心症を考える。']);assert.equal(cq.rows[0].text,'不安定狭心症を考える。');assert(cq.q.auto);
+cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','心エコー。');await flushTick();cq.gates.shift()(null);await flushTick();assert(!cq.q.auto);assert.equal(cq.sent.length,0);
+for(const [a,b] of [['入尿導心電図','12誘導心電図'],['中二移動心電図','12誘導心電図'],['十二誘導心電図','12誘導心電図']])assert.equal(numericReview(a,b),null);
+assert.equal(numericReview('入尿導心電図','12誘導心電図【要確認：入尿導心電図】'),null);assert(numericReview('LVEF 35%','LVEF 53%【要確認：LVEF 35%】'));assert(numericReview('18誘導心電図','12誘導心電図'));assert(numericReview('入尿導心電図 EF35%','12誘導心電図 EF53%'));
 const clinicalMeaningReview=new Function(client.slice(client.indexOf('function clinicalMeaningReview('),client.indexOf('async function proof('))+';return clinicalMeaningReview')();
 for(const [a,b] of [['安定狭心症','不安定狭心症'],['胸痛なし','胸痛あり'],['右肩痛','左肩痛'],['虚血性心症','虚血性心疾患']])assert(clinicalMeaningReview(a,b),a+'→'+b);
-for(const [a,b] of [['新エコー','心エコー'],['胸部交約感','胸部絞扼感'],['浮腫なし','浮腫を認めず']])assert(!clinicalMeaningReview(a,b),a+'→'+b);
+for(const [a,b] of [['新エコー','心エコー'],['胸部交約感','胸部絞扼感'],['浮腫なし','浮腫を認めず'],['安全帽子ブロック','完全房室ブロック']])assert(!clinicalMeaningReview(a,b),a+'→'+b);
 console.log('Context-aware medical proofreading: bounded ordered context, no cross-recording context, visible flagged proposal and raw, numeric/diagnosis/polarity guards and cancellation passed.');
 
 // Common live control remains independent of the summary proof setting.
