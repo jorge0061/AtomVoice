@@ -22,7 +22,7 @@ assert.equal(calls.length,0);
 const auth=await call('/auth/session',{body:{accessCode:code}});assert.equal(auth.status,200);
 const {token,expiresAt}=await auth.json();assert.equal(typeof token,'string');assert(expiresAt-Math.floor(Date.now()/1000)<=43200);assert(expiresAt>Date.now()/1000);
 assert(!JSON.stringify({token,expiresAt}).includes(code));assert(!JSON.stringify({token,expiresAt}).includes(env.OPENAI_API_KEY));
-let status=await (await call('/status',{method:'GET',token})).json();assert.deepEqual(status,{protocol:1,enabled:true,configured:true,needsLogin:false});
+let status=await (await call('/status',{method:'GET',token})).json();assert.deepEqual(status,{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto']});
 assert.deepEqual(await (await call('/status',{method:'GET'})).json(),{protocol:1,enabled:false,configured:true,needsLogin:true});
 const tamper=token.slice(0,-2)+(token.slice(-2)==='AA'?'BB':'AA');
 for(const params of [{token:tamper},{token,base:'https://other.owner.workers.dev'}])assert.equal((await call('/proof',{...params,body:{text:'test'}})).status,401);
@@ -41,3 +41,4 @@ const ephemeral=await call('/token',{token,body:{delay:'low'}});assert.deepEqual
 const big=new Request(url+'/transcribe',{method:'POST',headers:{Origin:site,Authorization:'Bearer '+token,'X-Atom':'1','Content-Length':String(10*1024*1024)},body:'test'});
 assert.equal((await relay.fetch(big,env)).status,413);assert.equal(calls.length,2);
 console.log('Personal API: exact origin, CORS, authentication, expiry, cross-Worker isolation, code rotation, rate limits, body bounds, mock upstream, no key leak passed.');
+
