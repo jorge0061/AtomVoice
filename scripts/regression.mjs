@@ -83,6 +83,13 @@ diagnostic=await runRoute({},'/judge-test');assert.equal(routeCalls.length,0);as
 jevModel='wrong';diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'model_mismatch');jevModel='jev-1.16.0';
 jevResult=nouls(null,.01);diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'answer_format');jevResult=nouls(.99,.01);
 assert(!JSON.stringify(diagnostic).includes('this must not leave'));
+const jevSavedMock=globalThis.fetch;const netCalls=[];globalThis.fetch=async(url,options)=>{netCalls.push({url,method:options.method,redirect:options.redirect});
+ if(url.endsWith('/systemone'))throw new TypeError('DNS error resolving host '+jevEnv.TYPESAFE_API_KEY);
+ if(url.endsWith('/models'))return Response.json({data:[]});
+ throw Error('No further API expected')
+};
+diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'network');assert.equal(diagnostic.detail,'dns');assert.deepEqual(diagnostic.models,{status:'reachable',httpStatus:200});
+assert.deepEqual(netCalls.map(x=>x.method),['POST','GET']);assert(netCalls.every(x=>x.redirect==='manual'));assert(!JSON.stringify(diagnostic).includes(jevEnv.TYPESAFE_API_KEY));globalThis.fetch=jevSavedMock;
 for(const body of [{text:'脈拍35回',clinical:true},{text:'【要確認：不明】',clinical:true},{text:natural}]){
  routed=await runRoute({...body,model:'auto-jev'},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
 }

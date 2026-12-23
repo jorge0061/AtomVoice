@@ -73,6 +73,31 @@ function decideGate(natural,suspect){
  if(!Number.isFinite(natural)||!Number.isFinite(suspect))return 'unavailable';
  return natural>=.98&&suspect<=.02?'passed':'uncertain';
 }
+// Diagnostic exception text is restricted to a fixed synthetic request only.
+ // Never expose provider error bodies, full URLs, text from a real recording,
+ // request headers or credentials. Retain only a known transport category.
+function jevTransportDetail(e){
+ const msg=String(e?.message||'');
+ if(/redirect/i.test(msg))return 'redirect';
+ if(/compatibility|not supported|unsupported|not implemented/i.test(msg))return 'runtime';
+ if(/invalid.*header|header.*invalid|bytestring|header value/i.test(msg))return 'header';
+ if(/dns|enotfound|eai_again|resolve host|name resolution/i.test(msg))return 'dns';
+ if(/certificate|ssl|tls/i.test(msg))return 'tls';
+ if(/blocked|not allowed|not permitted|denied|forbidden|disallowed|restricted|policy|egress/i.test(msg))return 'blocked';
+ if(/connection refused|econnrefused/i.test(msg))return 'connection_refused';
+ if(/connection reset|econnreset/i.test(msg))return 'connection_reset';
+ if(/timeout|timed out/i.test(msg))return 'timeout';
+ if(/abort/i.test(msg))return 'abort';
+ if(/fetch failed|network|cannot load/i.test(msg))return 'fetch';
+ return e?.name==='TypeError'?'type_error':'other';
+}
+async function probeJevModels(req,env){
+ const signal=upstreamSignal(req,5000);
+ try{
+  const r=await fetch('https://api.typesafe.ai/v1/models',{method:'GET',redirect:'manual',headers:{Authorization:'Bearer '+env.TYPESAFE_API_KEY.trim()},signal});
+  return {status:r.ok?'reachable':'http',httpStatus:r.status}
+ }catch(e){return {status:'network',detail:jevTransportDetail(e)}}
+}
 async function judgeJev(req,env,target,reference,following,deadlineMs=3500){
  let cost=0;
  if(!hasJevKey(env))return {status:'unavailable',failure:'missing_key',cost};
@@ -93,7 +118,7 @@ async function judgeJev(req,env,target,reference,following,deadlineMs=3500){
   const p=name=>d.answers?.[name]?.type==='noul'?validProbability(d.answers[name].noul):NaN;
   const natural=p('natural'),suspect=p('suspect'),status=decideGate(natural,suspect);
   return status==='unavailable'?{status,failure:'answer_format',cost}:{status,natural,suspect,cost};
- }catch(e){return {status:'unavailable',failure:req.signal.aborted?'cancelled':signal.aborted||e?.name==='TimeoutError'?'timeout':'network',cost}}
+ }catch(e){return {status:'unavailable',failure:req.signal.aborted?'cancelled':signal.aborted||e?.name==='TimeoutError'?'timeout':'network',...(deadlineMs===8000?{detail:jevTransportDetail(e)}:{}),cost}}
 }
 async function judgeTranscript(req,env,id,target,reference,following){
  let cost=0;
@@ -121,7 +146,11 @@ export async function handleApi(req,env,user){
   const value=await req.json();
   if(!value||Array.isArray(value)||typeof value!=='object'||Object.keys(value).length!==0)return json({error:'テストでは定型文のみ使用します'},400);
   const started=Date.now(),result=await judgeJev(req,env,'平素より大変お世話になっております。','','',8000);
-  return json({...result,judgeMs:Math.max(0,Date.now()-started)});
+  const judgeMs=Math.max(0,Date.now()-started);
+  // An explicit diagnostic only: check authenticated model-list reachability
+  // if the fixed-phrase POST failed before receiving an HTTP response.
+  const models=result.failure==='network'&&!req.signal.aborted?await probeJevModels(req,env):undefined;
+  return json({...result,judgeMs,...(models?{models}:{})});
  }
  if(url.pathname==='/transcribe'){
   if(!req.headers.get('Content-Type')?.startsWith('multipart/form-data')||Number(req.headers.get('Content-Length')||0)>9*1024*1024)return json({error:'録音ファイルが大きすぎるか、形式が不正です'},400);
@@ -750,6 +779,7 @@ async function personalFetch(path,options={}){
  return r
 }
 let jevTesting=false;
+function jevTransportLabel(code){return {redirect:'リダイレクト拒否',runtime:'Worker実行環境の互換性',header:'ヘッダーの形式',dns:'DNS解決',tls:'TLS証明書',blocked:'通信先が制限されている',connection_refused:'接続拒否',connection_reset:'接続中断',timeout:'タイムアウト',abort:'中断',fetch:'ネットワーク接続',type_error:'TypeError',other:'詳細不明'}[code]||'詳細不明'}
 function jevFailureLabel(failure,httpStatus){
  if(failure==='http'&&Number.isInteger(httpStatus)&&httpStatus>=400&&httpStatus<=599){
   const hint={400:'リクエスト不正',401:'APIキー無効',402:'残高・請求設定',403:'権限・利用制限',404:'モデル・APIなし',422:'リクエスト形式不正',429:'利用制限',529:'サーバー混雑'}[httpStatus]||(httpStatus>=500?'サーバーエラー':'APIエラー');
@@ -809,7 +839,7 @@ $('jevTest').onclick=async()=>{
   const d=await r.json();
   if(Number.isFinite(d.cost)&&d.cost>=0)addCost(d.cost);
   const elapsed=Number.isFinite(d.judgeMs)?'・'+(d.judgeMs/1000).toFixed(2)+'秒':'';
-  $('jevTestResult').textContent=d.status==='passed'||d.status==='uncertain'?'API接続成功・'+(d.status==='passed'?'高速判定OK':'高速判定の閾値未達')+elapsed+(Number.isFinite(d.natural)&&Number.isFinite(d.suspect)?'（自然さ '+d.natural.toFixed(3)+' / 誤認識疑い '+d.suspect.toFixed(3)+'）':'')+(d.judgeMs>3500?'。通常判定の3.5秒上限を超過。':''):'Jev接続テスト失敗：'+jevFailureLabel(d.failure,d.httpStatus)+elapsed
+  $('jevTestResult').textContent=d.status==='passed'||d.status==='uncertain'?'API接続成功・'+(d.status==='passed'?'高速判定OK':'高速判定の閾値未達')+elapsed+(Number.isFinite(d.natural)&&Number.isFinite(d.suspect)?'（自然さ '+d.natural.toFixed(3)+' / 誤認識疑い '+d.suspect.toFixed(3)+'）':'')+(d.judgeMs>3500?'。通常判定の3.5秒上限を超過。':''):'Jev接続テスト失敗：'+jevFailureLabel(d.failure,d.httpStatus)+elapsed+(d.detail?'（'+jevTransportLabel(d.detail)+'）':'')+(d.models?'。モデル一覧：'+(d.models.status==='reachable'?'接続成功':d.models.status==='http'?'HTTP '+d.models.httpStatus:jevTransportLabel(d.models.detail)):'')
  }catch(e){$('jevTestResult').textContent=e.message||'テストに失敗しました'}
  finally{jevTesting=false;renderJevTest()}
 };

@@ -62,7 +62,7 @@ async function readBounded(req,max){
 export default {async fetch(req,env){
  const url=new URL(req.url);
  const origin=configuredOrigin(env.ATOM_ALLOWED_ORIGIN),requestOrigin=req.headers.get('Origin');
- if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v2. GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Jev diagnostics v2. Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
+ if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v2. GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Jev diagnostics v3. Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
  // All data and session routes require the single configured HTTPS app origin.
  if(!origin||requestOrigin!==origin)return json({error:'接続元が許可されていません'},403);
  const ch=cors(origin);
