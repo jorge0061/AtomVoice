@@ -51,7 +51,7 @@ const clinicalVoiceInstructions=[
  '【保持】自然な医学用語、診断・所見、具体的な数値・日付・単位・薬剤名・用量・投与経路・頻度・部位・左右・否定と肯定・時制・予定と実施有無を変更しない。診断名を別の診断名へ置換しない。正常な数値の変更、換算、補完は禁止。情報の順序と改行を維持し、要約・診断推定・検査や治療の提案はしない。',
  '【数字への誤認識】数値に見えても、医学用語の中に紛れた数字は誤認識の可能性がある。実際の数量や分類として意味のある数字は厳密に保持する。音韻と文脈の両方から数字が語句の誤認識と強く考えられる場合は、修正候補を示し、その直後に【要確認：原文の語句】を付ける。診療上の数値を推測しない。',
  '【不確実性】明らかに異常な病名・症状・薬剤名や意味不明な数値は見逃さない。末尾や略語が欠けた病名を医学的に近い別の病名に言い換えない。音韻的に有力な候補なら本文に校閲案を書き、直後に【要確認：原文の語句】を付ける。確信が持てない語は原文のまま【要確認：原文の語句】とする。診断、重要所見、薬剤、左右、否定の復元で臨床的意味が変わりうる場合は必ず要確認。ほかの確実な箇所はそのまま修正する。',
- '【架空の例】「新エコーで左室運動を確認」→「心エコーで左室運動を確認」、「胸部交約感」→「胸部絞扼感」、「当院9級外来へ」→「当院救急外来【要確認：9級外来】へ」（数字・語句が不確実な候補）、「左肩2あり」→「左肩痛【要確認：左肩2】あり」（不確実な候補）、「急性心症を疑う」→「急性心症【要確認：急性心症】を疑う」（診断名を推測しない）。「量足強水中流」→「両側胸水貯留」、「救急95%」は99%と推測しない。「胸痛なし」を「胸痛あり」にしない。三日間→3日間、TIMI III→TIMI 3など数値が等しい表記変更だけ可。',
+ '【架空の例】「新エコーで左室運動を確認」→「心エコーで左室運動を確認」、「胸部交約感」→「胸部絞扼感」、「当院9級外来へ」→「当院救急外来【要確認：9級外来】へ」（数字・語句が不確実な候補）、「左肩2あり」→「左肩痛【要確認：左肩2】あり」（不確実な候補）、「安全帽子ブロック」→「完全房室ブロック【要確認：安全帽子ブロック】」（近い音の診断名の候補であり確定しない）、「急性心症を疑う」→「急性心症【要確認：急性心症】を疑う」（診断名を推測しない）。「量足強水中流」→「両側胸水貯留」、「救急95%」は99%と推測しない。「胸痛なし」を「胸痛あり」にしない。三日間→3日間、TIMI III→TIMI 3など数値が等しい表記変更だけ可。',
  '【出力】targetの校閲済み本文のみ。複数の要確認箇所はそれぞれ明示する。注釈は上記マーカーだけとし、別の説明・見出し・JSONは出力しない。前後の参考文を本文にコピーしない。'
 ].join('\n');
 const defaults='胸水貯留、下腿浮腫、左室駆出率、びまん性壁運動低下、労作時胸痛、冠動脈造影、CAG、LAD、PCI、LVEF';
@@ -73,19 +73,21 @@ function decideGate(natural,suspect){
  if(!Number.isFinite(natural)||!Number.isFinite(suspect))return 'unavailable';
  return natural>=.98&&suspect<=.02?'passed':'uncertain';
 }
-async function judgeJev(req,env,target,reference,following){
+async function judgeJev(req,env,target,reference,following,deadlineMs=3500){
  let cost=0;
- if(!hasJevKey(env))return {status:'unavailable',cost};
+ if(!hasJevKey(env))return {status:'unavailable',failure:'missing_key',cost};
+ const signal=upstreamSignal(req,deadlineMs);
  try{
   const questions=Object.fromEntries(decisionQuestions.map(q=>[q.name,{type:'noul',instructions:q.instructions}]));
-  const r=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.TYPESAFE_API_KEY},body:JSON.stringify({model:JEV_MODEL,state:JSON.stringify({target,reference,following}),questions}),signal:upstreamSignal(req,3500)});
-  if(!r.ok)return {status:'unavailable',cost};
-  const d=await r.json();
-  // Standard rate for conservative estimates; does not include temporary discounts.
-  if(Number.isFinite(d.usage?.input_tokens)&&d.usage.input_tokens>=0)cost=d.usage.input_tokens*.042/1e6;
+  const r=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.TYPESAFE_API_KEY.trim()},body:JSON.stringify({model:JEV_MODEL,state:JSON.stringify({target,reference,following}),questions}),signal});
+  if(!r.ok)return {status:'unavailable',failure:'http',httpStatus:r.status,cost};
+  let d;try{d=await r.json()}catch{return {status:'unavailable',failure:'invalid_json',cost}}
+  if(Number.isFinite(d?.usage?.input_tokens)&&d.usage.input_tokens>=0)cost=d.usage.input_tokens*.042/1e6;
+  if(d?.model!==JEV_MODEL)return {status:'unavailable',failure:'model_mismatch',cost};
   const p=name=>d.answers?.[name]?.type==='noul'?validProbability(d.answers[name].noul):NaN;
-  return {status:d.model===JEV_MODEL?decideGate(p('natural'),p('suspect')):'unavailable',cost};
- }catch{return {status:'unavailable',cost}}
+  const natural=p('natural'),suspect=p('suspect'),status=decideGate(natural,suspect);
+  return status==='unavailable'?{status,failure:'answer_format',cost}:{status,natural,suspect,cost};
+ }catch(e){return {status:'unavailable',failure:req.signal.aborted?'cancelled':signal.aborted||e?.name==='TimeoutError'?'timeout':'network',cost}}
 }
 async function judgeTranscript(req,env,id,target,reference,following){
  let cost=0;
@@ -105,10 +107,16 @@ async function judgeTranscript(req,env,id,target,reference,following){
 export async function handleApi(req,env,user){
  const url=new URL(req.url);
  if(!user)return json({error:'再接続してください'},401);
- if(!['/token','/proof','/referral','/transcribe'].includes(url.pathname))return json({},404);
+ if(!['/token','/proof','/referral','/transcribe','/judge-test'].includes(url.pathname))return json({},404);
  if(req.method!=='POST'||req.headers.get('X-Atom')!=='1')return json({},403);
  if(!env.OPENAI_API_KEY)return json({error:'APIの設定が必要です'},503);
  try{
+ if(url.pathname==='/judge-test'){
+  const value=await req.json();
+  if(!value||Array.isArray(value)||typeof value!=='object'||Object.keys(value).length!==0)return json({error:'テストでは定型文のみ使用します'},400);
+  const started=Date.now(),result=await judgeJev(req,env,'平素より大変お世話になっております。','','',8000);
+  return json({...result,judgeMs:Math.max(0,Date.now()-started)});
+ }
  if(url.pathname==='/transcribe'){
   if(!req.headers.get('Content-Type')?.startsWith('multipart/form-data')||Number(req.headers.get('Content-Length')||0)>9*1024*1024)return json({error:'録音ファイルが大きすぎるか、形式が不正です'},400);
   const data=await req.formData(),file=data.get('file');
@@ -154,11 +162,11 @@ export async function handleApi(req,env,user){
  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user))),x=>x.toString(16).padStart(2,'0')).join('');
  let decisionCost=0,route=autoRoute&&clinical?'sol-review':undefined;
  const judge=route?(jevRoute?'jev':'luna'):undefined;
- let judgeStatus=route?'skipped':undefined,judgeMs=0;
+ let judgeStatus=route?'skipped':undefined,judgeMs=0,judgeFailure,judgeHttpStatus;
  if(autoRoute&&clinical&&canFastCheck(b.text)){
   const started=Date.now();
   const decision=jevRoute?await judgeJev(req,env,b.text,proofContext,proofFollowing):await judgeTranscript(req,env,id,b.text,proofContext,proofFollowing);
-  decisionCost=decision.cost;judgeStatus=decision.status;judgeMs=Math.max(0,Date.now()-started);
+  decisionCost=decision.cost;judgeStatus=decision.status;judgeFailure=decision.failure;judgeHttpStatus=decision.httpStatus;judgeMs=Math.max(0,Date.now()-started);
   if(judgeStatus==='passed')return json({text:b.text,model:jevRoute?JEV_MODEL:'gpt-6-luna',route:'fast-pass',judge,judgeStatus,judgeMs,cost:decisionCost});
  }
  if(req.signal.aborted)return json({error:'校閲を中止しました'},499);
@@ -168,7 +176,7 @@ export async function handleApi(req,env,user){
  if(!proof&&!referral&&d.value)return json({value:d.value});
  if((proof||referral)&&d.status==='completed'){
  const text=d.output.flatMap(i=>i.content||[]).filter(i=>i.type==='output_text').map(i=>i.text).join('').trim();
- if(text){const [inputRate,outputRate]=proofModel==='gpt-6.2-sol'?[2,10]:proofModel==='gpt-5.4'?[2.5,15]:[.75,4.5];return json({text:normalizeMedicalUnits(referral?text:normalizeNoteEndings(text)),model:proofModel,...(route?{route,judge,judgeStatus,judgeMs}:{}),cost:decisionCost+(d.usage.input_tokens*inputRate+d.usage.output_tokens*outputRate)/1e6});}
+ if(text){const [inputRate,outputRate]=proofModel==='gpt-6.2-sol'?[2,10]:proofModel==='gpt-5.4'?[2.5,15]:[.75,4.5];return json({text:normalizeMedicalUnits(referral?text:normalizeNoteEndings(text)),model:proofModel,...(route?{route,judge,judgeStatus,judgeMs,judgeFailure,judgeHttpStatus}:{}),cost:decisionCost+(d.usage.input_tokens*inputRate+d.usage.output_tokens*outputRate)/1e6});}
  }
  return json({error:'処理が完了しませんでした'},502);
  }catch{return json({error:'接続に失敗しました。再試行してください。'},502)}
@@ -483,6 +491,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <section id="aiModelGroup" class="settings-group" aria-labelledby="documentSettingsTitle">
 <div class="setting-row"><label for="proofModel"><span id="documentSettingsTitle">校閲・紹介状生成のモデル</span><small>音声・テキストに共通</small></label><select id="proofModel"><option value="gpt-5.4-mini">GPT-5.4 mini</option><option value="gpt-5.4">GPT-5.4</option><option value="gpt-6.2-sol">GPT-6.2 Sol</option><option value="auto">Luna → 6.2 Sol</option><option value="auto-jev">Jev → 6.2 Sol</option></select></div>
 <p class="setting-help" id="proofModelHelp" hidden>GPT-6.2 Solは低思考で動作します。</p>
+<div id="jevTestRow" hidden><button id="jevTest" class="action" type="button">Jev接続テスト</button><p id="jevTestResult" class="setting-help" role="status"></p></div>
 </section>
 <h3 class="settings-management-label">接続・管理</h3>
 <button id="manageDevices" class="settings-group" type="button"><span class="settings-summary-label">Bluetooth接続</span><span id="managedDeviceState" class="settings-state">未接続</span></button>
@@ -719,7 +728,7 @@ function renewSavedConnection(){
  })();return renewalPromise;
 }
 async function personalFetch(path,options={}){
- if(!['/status','/proof','/referral','/token','/transcribe'].includes(path))throw Error('許可されていないAPIです');
+ if(!['/status','/proof','/referral','/token','/transcribe','/judge-test'].includes(path))throw Error('許可されていないAPIです');
  // Refresh only when a real operation needs a session; no polling or OpenAI call.
  if(!connectionCurrent()||(path!=='/status'&&serverExpiry-Math.floor(Date.now()/1000)<60&&savedAccessCode))await renewSavedConnection();
  if(options.signal?.aborted)throw options.signal.reason||new DOMException('中止しました','AbortError');
@@ -733,6 +742,18 @@ async function personalFetch(path,options={}){
   const renewed=await renewSavedConnection();pauseAuto(renewed?'AI接続を更新しました。必要な操作をもう一度実行してください。':'AI接続の設定を確認してください');update();
  }
  return r
+}
+let jevTesting=false;
+function jevFailureLabel(failure,httpStatus){
+ if(failure==='http'&&Number.isInteger(httpStatus)&&httpStatus>=400&&httpStatus<=599){
+  const hint={400:'リクエスト不正',401:'APIキー無効',402:'残高・請求設定',403:'権限・利用制限',404:'モデル・APIなし',422:'リクエスト形式不正',429:'利用制限',529:'サーバー混雑'}[httpStatus]||(httpStatus>=500?'サーバーエラー':'APIエラー');
+  return 'HTTP '+httpStatus+'・'+hint
+ }
+ return {missing_key:'キー未設定',invalid_json:'応答のJSON形式不正',model_mismatch:'モデル名の不一致',answer_format:'判定値の形式不正',timeout:'タイムアウト',network:'通信エラー',cancelled:'中止'}[failure]||'原因不明（サーバー更新を確認）'
+}
+function renderJevTest(){
+ $('jevTestRow').hidden=settings.proofModel!=='auto-jev';
+ $('jevTest').disabled=jevTesting||!enabled||!serverSupportsJev||!jevConfigured||connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending();
 }
 function renderConnection(){
  const jevSelected=settings.proofModel==='auto-jev',autoSelected=settings.proofModel==='auto',solSelected=settings.proofModel==='gpt-6.2-sol';
@@ -772,6 +793,19 @@ $('apiConnect').onclick=async()=>{
  try{await requestConnection(url,code,saveCode);nextRenewAttempt=0;message(saveCode&&!savedAccessCode?'AI接続済み。端末に接続コードを保存できませんでした。':savedAccessCode?'AI接続済み。接続コードを端末に保存しました。':'AI接続済み。接続コードは保存しません。')}
  catch(e){if(e?.authStatus===401&&normalizeWorkerURL(url)===serverURL&&code===savedAccessCode){forgetSavedCode();clearConnectionSession()}message(e.message||'専用サーバーに接続できません','error')}
  finally{connectionBusy=false;syncProofMode();update()}
+};
+$('jevTest').onclick=async()=>{
+ if($('jevTest').disabled)return;
+ jevTesting=true;renderJevTest();$('jevTestResult').textContent='定型文で判定中…';
+ try{
+  const r=await personalFetch('/judge-test',{method:'POST',headers:{'Content-Type':'application/json','X-Atom':'1'},body:'{}'});
+  if(!r.ok)throw Error(r.status===404?'個人APIサーバーの更新が必要です。':'テストに失敗（HTTP '+r.status+'）');
+  const d=await r.json();
+  if(Number.isFinite(d.cost)&&d.cost>=0)addCost(d.cost);
+  const elapsed=Number.isFinite(d.judgeMs)?'・'+(d.judgeMs/1000).toFixed(2)+'秒':'';
+  $('jevTestResult').textContent=d.status==='passed'||d.status==='uncertain'?'API接続成功・'+(d.status==='passed'?'高速判定OK':'高速判定の閾値未達')+elapsed+(Number.isFinite(d.natural)&&Number.isFinite(d.suspect)?'（自然さ '+d.natural.toFixed(3)+' / 誤認識疑い '+d.suspect.toFixed(3)+'）':'')+(d.judgeMs>3500?'。通常判定の3.5秒上限を超過。':''):'Jev接続テスト失敗：'+jevFailureLabel(d.failure,d.httpStatus)+elapsed
+ }catch(e){$('jevTestResult').textContent=e.message||'テストに失敗しました'}
+ finally{jevTesting=false;renderJevTest()}
 };
 $('apiDisconnect').onclick=()=>{
  if(connectionBusy||otaBusy||writing||recording||starting||finishing||pending>0||scheduler.busy||liveWorkPending())return;
@@ -887,7 +921,7 @@ function update(){
   for(const id of ['start','send','proof','referral','speed','encoding','autoSend','ble','workflowLive','workflowSummary','save'])$(id).disabled=true;
  }
  renderOta();
- renderConnection();
+ renderConnection();renderJevTest();
  scheduleNativeAuto();
 }
 function proofChunk(text){
@@ -1362,7 +1396,7 @@ async function proof(s,context='',clinical=false,signal,following=''){
  d.text=normalizeMedicalUnits(d.text);const warning=numericReview(s,d.text);
  const judgeName=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
  const fastPass=d.route==='fast-pass',routed=d.route==='sol-review';
- const routeNote=judgeName?(fastPass?judgeName+' 高速判定済':routed?(d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':judgeName+(d.judgeStatus==='unavailable'?' 判定失敗 → ':' → ')+'6.2 Sol 校閲済'):''):'';
+ const routeNote=judgeName?(fastPass?judgeName+' 高速判定済':routed?(d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':judgeName+(d.judgeStatus==='unavailable'?' 判定失敗'+(judgeName==='Jev'?'（'+jevFailureLabel(d.judgeFailure,d.judgeHttpStatus)+'）':'')+' → ':' → ')+'6.2 Sol 校閲済'):''):'';
  $('latency').textContent=(routeNote||proofModelLabel(d.model)+(fastPass?' 高速判定':' 校閲'))+' '+((performance.now()-t)/1000).toFixed(2)+'秒'+(judgeName&&d.judgeStatus!=='skipped'&&Number.isFinite(d.judgeMs)?'（判定 '+(d.judgeMs/1000).toFixed(2)+'秒）':'');
  return {text:d.text,warning,fastPass,routeNote,...(clinical?{uncertain:/【要確認|要確認[：:]/.test(d.text),meaningWarning:clinicalMeaningReview(s,d.text)}:{})}
 }

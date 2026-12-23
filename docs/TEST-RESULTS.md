@@ -119,3 +119,7 @@ The idle RGB color previously depended on changes in the queued-text or encoding
 - Existing host protocol, pairing and OTA tests and console JS regression tests passed.
 - Physical hardware verification is pending: test pairing from both blink phases, normal reconnect without sending text, disconnect/reconnect in all three modes, and a non-patient HID send before confirming the OTA.
 - GitHub Actions ESP32 core 3.2.0 compile passed; signed OTA 1007 app package validated against the existing public key, build marker and release manifest by the console build.
+
+## Jev diagnostic
+
+Mock tests verify the existing strict gate, exact unchanged fast-pass, bounded explicit fixed-phrase diagnostic, numerical results, HTTP status and failure categories, no patient-provided text or key in diagnostic output, auth/origin/rate limits, no paid fallback on diagnostic, and ordinary Sol fallback. Live API validation is separate.

@@ -1,7 +1,7 @@
 // Independent, user-deployed API relay. No shared account, arbitrary URL proxy,
 // browser-side provider key, database, or cross-user credential storage.
 import {handleApi,hasJevKey} from './core.js';
-const ALLOWED_ROUTES=new Set(['/proof','/referral','/token','/transcribe']);
+const ALLOWED_ROUTES=new Set(['/proof','/referral','/token','/transcribe','/judge-test']);
 const MAX_JSON=64*1024,MAX_AUDIO=9*1024*1024,TTL=12*60*60;
 const encoder=new TextEncoder();
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Vary':'Origin'};
@@ -62,7 +62,7 @@ async function readBounded(req,max){
 export default {async fetch(req,env){
  const url=new URL(req.url);
  const origin=configuredOrigin(env.ATOM_ALLOWED_ORIGIN),requestOrigin=req.headers.get('Origin');
- if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v2. GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
+ if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v2. GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Jev diagnostics v1. Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
  // All data and session routes require the single configured HTTPS app origin.
  if(!origin||requestOrigin!==origin)return json({error:'接続元が許可されていません'},403);
  const ch=cors(origin);

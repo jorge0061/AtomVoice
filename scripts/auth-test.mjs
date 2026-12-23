@@ -34,6 +34,9 @@ assert.equal((await call('/proof',{token,body:{text:'test'}},{...env,API_RATE:un
 assert.equal((await call('/token',{token},{...env,TOKEN_RATE:no})).status,429);
 assert.equal((await call('/anything',{token})).status,404);
 assert.equal((await call('/proof',{token,body:{text:'a'.repeat(70000)}})).status,413);
+assert.equal((await call('/judge-test',{body:{}})).status,401);
+assert.equal((await call('/judge-test',{token,origin:'https://other.test',body:{}})).status,403);
+assert.equal((await call('/judge-test',{token,body:{}},{...env,API_RATE:no})).status,429);
 assert.equal(calls.length,0);
 const proof=await call('/proof',{token,body:{text:'架空の文章'}});
 assert.equal(proof.status,200);assert.equal(proof.headers.get('Access-Control-Allow-Origin'),site);assert.equal(proof.headers.get('Cache-Control'),'no-store');const proofText=await proof.text();assert(!proofText.includes(env.OPENAI_API_KEY));assert(!proofText.includes(token));assert.equal(JSON.parse(calls[0].o.body).store,false);

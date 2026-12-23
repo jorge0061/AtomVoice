@@ -71,7 +71,17 @@ for(const answers of [nouls(.6,.3),nouls(.99,.03),nouls(.97,.01),{natural:{type:
  assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);
 }
 jevResult=nouls(.99,.01);jevModel='wrong';routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.judgeStatus,'unavailable');jevModel='jev-1.16.0';
-for(const status of [401,402,429,503]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable')}jevError=0;
+for(const status of [400,401,402,403,422,429,503,529]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable');assert.equal(routed.judgeFailure,'http');assert.equal(routed.judgeHttpStatus,status);
+ const diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(routeCalls.length,1);assert.equal(diagnostic.failure,'http');assert.equal(diagnostic.httpStatus,status);assert(!JSON.stringify(diagnostic).includes(jevEnv.TYPESAFE_API_KEY))
+}jevError=0;
+let diagnostic=await runRoute({},'/judge-test',jevEnv);
+assert.equal(routeCalls.length,1);assert.equal(diagnostic.status,'passed');assert.equal(diagnostic.natural,.99);assert.equal(diagnostic.suspect,.01);
+assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});
+diagnostic=await runRoute({text:'this must not leave the Worker'},'/judge-test',jevEnv);assert.equal(routeCalls.length,0);assert.match(diagnostic.error,/定型文/);
+diagnostic=await runRoute({},'/judge-test');assert.equal(routeCalls.length,0);assert.equal(diagnostic.failure,'missing_key');
+jevModel='wrong';diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'model_mismatch');jevModel='jev-1.16.0';
+jevResult=nouls(null,.01);diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'answer_format');jevResult=nouls(.99,.01);
+assert(!JSON.stringify(diagnostic).includes('this must not leave'));
 for(const body of [{text:'脈拍35回',clinical:true},{text:'【要確認：不明】',clinical:true},{text:natural}]){
  routed=await runRoute({...body,model:'auto-jev'},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
 }
