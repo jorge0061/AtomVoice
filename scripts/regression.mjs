@@ -63,7 +63,7 @@ const nouls=(natural,suspect)=>({natural:{type:'noul',noul:natural},suspect:{typ
 jevResult=nouls(.99,.01);
 routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);
 assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].url,'https://api.typesafe.ai/v1/systemone');
-assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'error');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
+assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'manual');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
 assert.equal(routeCalls[0].body.model,'jev-1.16.0');assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});assert.equal(routeCalls[0].body.questions.natural.type,'noul');
 assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert(Math.abs(routed.cost-.0000042)<1e-12);
 for(const answers of [nouls(.6,.3),nouls(.99,.03),nouls(.97,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
@@ -73,12 +73,13 @@ for(const answers of [nouls(.6,.3),nouls(.99,.03),nouls(.97,.01),{natural:{type:
 jevResult=nouls(.99,.01);jevModel='wrong';routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.judgeStatus,'unavailable');jevModel='jev-1.16.0';
 for(const status of [400,401,402,403,422,429,503,529]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable');assert.equal(routed.judgeFailure,'http');assert.equal(routed.judgeHttpStatus,status);
  const diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(routeCalls.length,1);assert.equal(diagnostic.failure,'http');assert.equal(diagnostic.httpStatus,status);assert(!JSON.stringify(diagnostic).includes(jevEnv.TYPESAFE_API_KEY))
-}jevError=0;
+}jevError=302;
+let redirectDiagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(routeCalls.length,1);assert.equal(redirectDiagnostic.failure,'redirect');assert.equal(redirectDiagnostic.httpStatus,302);assert.equal(routeCalls[0].redirect,'manual');jevError=0;
 let diagnostic=await runRoute({},'/judge-test',jevEnv);
 assert.equal(routeCalls.length,1);assert.equal(diagnostic.status,'passed');assert.equal(diagnostic.natural,.99);assert.equal(diagnostic.suspect,.01);
 assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});
 diagnostic=await runRoute({text:'this must not leave the Worker'},'/judge-test',jevEnv);assert.equal(routeCalls.length,0);assert.match(diagnostic.error,/定型文/);
-diagnostic=await runRoute({},'/judge-test');assert.equal(routeCalls.length,0);assert.equal(diagnostic.failure,'missing_key');
+diagnostic=await runRoute({},'/judge-test');assert.equal(routeCalls.length,0);assert.equal(diagnostic.failure,'missing_key');diagnostic=await runRoute({},'/judge-test',{TYPESAFE_API_KEY:'mock invalid key'});assert.equal(routeCalls.length,0);assert.equal(diagnostic.failure,'key_format');
 jevModel='wrong';diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'model_mismatch');jevModel='jev-1.16.0';
 jevResult=nouls(null,.01);diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'answer_format');jevResult=nouls(.99,.01);
 assert(!JSON.stringify(diagnostic).includes('this must not leave'));

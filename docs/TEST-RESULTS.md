@@ -123,3 +123,5 @@ The idle RGB color previously depended on changes in the queued-text or encoding
 ## Jev diagnostic
 
 Mock tests verify the existing strict gate, exact unchanged fast-pass, bounded explicit fixed-phrase diagnostic, numerical results, HTTP status and failure categories, no patient-provided text or key in diagnostic output, auth/origin/rate limits, no paid fallback on diagnostic, and ordinary Sol fallback. Live API validation is separate.
+
+Cloudflare Workers compatibility date 2026-12-19 predates the 2026-12-22 default for redirect:error. Use redirect:manual and reject all 3xx responses without following them; mocked regression covers 302 and credential format validation. No compatibility date or provider endpoint changes.

@@ -76,10 +76,16 @@ function decideGate(natural,suspect){
 async function judgeJev(req,env,target,reference,following,deadlineMs=3500){
  let cost=0;
  if(!hasJevKey(env))return {status:'unavailable',failure:'missing_key',cost};
+ const key=env.TYPESAFE_API_KEY.trim();
+ if(!/^[!-~]+$/.test(key))return {status:'unavailable',failure:'key_format',cost};
  const signal=upstreamSignal(req,deadlineMs);
  try{
   const questions=Object.fromEntries(decisionQuestions.map(q=>[q.name,{type:'noul',instructions:q.instructions}]));
-  const r=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.TYPESAFE_API_KEY.trim()},body:JSON.stringify({model:JEV_MODEL,state:JSON.stringify({target,reference,following}),questions}),signal});
+  // Workers compatibility dates before 2026-12-22 reject redirect:'error'
+  // before any outbound request. Manual redirects are supported and never
+  // forward the secret or input: reject any redirect response explicitly.
+  const r=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({model:JEV_MODEL,state:JSON.stringify({target,reference,following}),questions}),signal});
+  if(r.status>=300&&r.status<400)return {status:'unavailable',failure:'redirect',httpStatus:r.status,cost};
   if(!r.ok)return {status:'unavailable',failure:'http',httpStatus:r.status,cost};
   let d;try{d=await r.json()}catch{return {status:'unavailable',failure:'invalid_json',cost}}
   if(Number.isFinite(d?.usage?.input_tokens)&&d.usage.input_tokens>=0)cost=d.usage.input_tokens*.042/1e6;
@@ -749,7 +755,7 @@ function jevFailureLabel(failure,httpStatus){
   const hint={400:'リクエスト不正',401:'APIキー無効',402:'残高・請求設定',403:'権限・利用制限',404:'モデル・APIなし',422:'リクエスト形式不正',429:'利用制限',529:'サーバー混雑'}[httpStatus]||(httpStatus>=500?'サーバーエラー':'APIエラー');
   return 'HTTP '+httpStatus+'・'+hint
  }
- return {missing_key:'キー未設定',invalid_json:'応答のJSON形式不正',model_mismatch:'モデル名の不一致',answer_format:'判定値の形式不正',timeout:'タイムアウト',network:'通信エラー',cancelled:'中止'}[failure]||'原因不明（サーバー更新を確認）'
+ return {missing_key:'キー未設定',key_format:'APIキーの形式不正',redirect:'転送先が指定されたため安全に中止',invalid_json:'応答のJSON形式不正',model_mismatch:'モデル名の不一致',answer_format:'判定値の形式不正',timeout:'タイムアウト',network:'通信エラー',cancelled:'中止'}[failure]||'原因不明（サーバー更新を確認）'
 }
 function renderJevTest(){
  $('jevTestRow').hidden=settings.proofModel!=='auto-jev';
