@@ -9,6 +9,7 @@
 #include "ShortcutProtocol.h"
 #include "OtaUpdate.h"
 #include "PairingGate.h"
+#include "LedState.h"
 #include <esp_gap_ble_api.h>
 #include <mbedtls/aes.h>
 #include <memory>
@@ -321,11 +322,19 @@ void setup(){
 }
 // Standard 12ms, medium 5ms, fast 2ms, turbo (no artificial delay).
 const int waits[]={12,5,2,0};
-void idleLed(){
-  const int mode=encodingMode.load();
-  if(mode==2)rgbLedWrite(LED,0,20,14);          // teal: macOS Unicode
-  else if(mode==1)rgbLedWrite(LED,20,0,24);     // magenta: Windows hexadecimal
-  else rgbLedWrite(LED,0,0,24);                 // blue: Windows decimal
+// Only the main loop drives the RGB LED. Recompute from the current link,
+// pairing and transfer state, rather than repainting only on text-state edges.
+// Cache the last *actual* color, including temporary button/typing colors.
+void showLed(atled::Color color){
+  static atled::Color previous=atled::OFF;static bool written=false;
+  if(!written||previous!=color){
+    rgbLedWrite(LED,color.r,color.g,color.b);previous=color;written=true;
+  }
+}
+void renderLed(){
+  const uint32_t now=millis();
+  showLed(atled::status(connected.load()&&authOk.load()&&!lost.load(),
+    pairing.open(now),now,encodingMode.load(),state.load(),ota.active()));
 }
 // Preserve the previous key-down/key-up sequence, but do not sleep between
 // reports: TinyUSB waits for each report completion and returns a real error.
@@ -382,7 +391,7 @@ void publishMetric(int speed,uint16_t attempted,uint16_t total,uint32_t elapsed,
   metric->setValue(report);
 }
 void loop(){
-  static int last=-1,lastEncoding=-1;static bool armed=false;
+  static int last=-1;static bool armed=false;
   xSemaphoreTake(guard,portMAX_DELAY);
   if(lost.exchange(false)){if(source!=SHORTCUT)resetText();BLEDevice::startAdvertising();}
   // Expire the pairing window even if a central has connected but not authenticated.
@@ -395,26 +404,21 @@ void loop(){
   publishOta();
   if(wasOta||ota.active()){
     // Never process text, change modes, or run USB HID while updating.
-    if(ota.active())rgbLedWrite(LED,25,12,0);else idleLed();
+    renderLed();
     xSemaphoreGive(guard);last=-1;delay(10);return;
   }
   if((state==1||state==2)&&millis()-since>30000)resetText();
   int s=state;
-  if(s==0&&lastEncoding!=encodingMode.load()){idleLed();lastEncoding=encodingMode.load();}
-  // A slow amber blink is exclusively the new-pairing window indicator.
-  if(s==0&&pairing.open(millis())){if((millis()/400)%2)rgbLedWrite(LED,28,12,0);else rgbLedWrite(LED,0,0,0);}
-  if(s!=last){
-    if(s==0)idleLed();else if(s==1)rgbLedWrite(LED,28,9,0);else rgbLedWrite(LED,0,19,24);
-    last=s;armed=false;
-  }
+  renderLed();
+  if(s!=last){last=s;armed=false;}
   bool go=false;bool shortcut=false;bool autoGo=false;uint32_t autoId=0;uint16_t autoCount=0;
   if(s==0 && !digitalRead(BTN)){
     state=3;
     xSemaphoreGive(guard);
     uint32_t t=millis();
     while(!digitalRead(BTN)){
-      if(millis()-t>=atpair::HOLD_MS&&!connected)rgbLedWrite(LED,28,12,0);
-      else if(millis()-t>900)rgbLedWrite(LED,20,20,20);
+      if(millis()-t>=atpair::HOLD_MS&&!connected)showLed(atled::PAIRING);
+      else if(millis()-t>900)showLed(atled::BUTTON);
       delay(10);
     }
     uint32_t dt=millis()-t;
@@ -425,7 +429,7 @@ void loop(){
     else if(dt>=atpair::HOLD_MS&&!connected)pairing.start(millis());
     // Preserve the most recent transfer ACK. A mode change is not a transfer.
     state=0;xSemaphoreGive(guard);
-    idleLed();last=-1;delay(100);return;
+    renderLed();last=-1;delay(100);return;
   }
   if(s==1&&source==SHORTCUT&&!digitalRead(BTN)){
     state=3;xSemaphoreGive(guard);
@@ -445,7 +449,7 @@ void loop(){
     uint16_t attempted=0;uint32_t elapsed=0;const int selected=speedIndex.load();
     bool usbAtStart=bool(USB);
     if(usbAtStart&&digitalRead(BTN)){
-      rgbLedWrite(LED,0,20,0);const uint32_t t=millis();attempted=typeText(true,true);elapsed=millis()-t;
+      showLed(atled::TYPING);const uint32_t t=millis();attempted=typeText(true,true);elapsed=millis()-t;
     }
     xSemaphoreTake(guard,portMAX_DELAY);
     publishMetric(selected,attempted,autoCount,elapsed,!usbAtStart?"NO_USB":attempted==autoCount?"DONE":"STOP");
@@ -461,7 +465,7 @@ void loop(){
     const int selected=speedIndex.load();const uint16_t total=countChars;
     uint16_t attempted=0;uint32_t elapsed=0;const char* result="CANCEL";
     if(millis()-start<800&&(shortcut||!lost)){
-      rgbLedWrite(LED,0,20,0);delay(180);
+      showLed(atled::TYPING);delay(180);
       const uint32_t t=millis();attempted=typeText(shortcut);elapsed=millis()-t;
       result=attempted==total?"DONE":"STOP";
     }

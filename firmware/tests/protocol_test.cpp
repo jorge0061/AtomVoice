@@ -30,7 +30,7 @@ int main(){
   assert(versionCommand((const uint8_t*)"CFG|VERSION",11));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIONX",12));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIO",10));
-  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1006"));
+  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1007"));
   // Explicit Windows IME OFF down/hold/up once, settle; no key in Mac mode.
   for(int mode=0;mode<=2;++mode){
     std::vector<unsigned> events;

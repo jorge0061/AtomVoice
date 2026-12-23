@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'firmware/AtomText/**'
+      - 'firmware/tests/**'
       - 'firmware/prepare_public_key.py'
       - 'firmware/distribution/public-key.pem'
       - '.github/workflows/firmware-build.yml'
@@ -30,6 +31,7 @@ jobs:
           g++ -std=c++17 firmware/tests/protocol_test.cpp -o /tmp/protocol && /tmp/protocol
           g++ -std=c++17 firmware/tests/ota_protocol_test.cpp -o /tmp/ota && /tmp/ota
           g++ -std=c++17 firmware/tests/pairing_gate_test.cpp -o /tmp/pairing && /tmp/pairing
+          g++ -std=c++17 firmware/tests/led_state_test.cpp -o /tmp/led && /tmp/led
       - name: Compile app-only image
         run: |
           python3 firmware/prepare_public_key.py

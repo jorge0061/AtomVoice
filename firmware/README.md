@@ -1,6 +1,6 @@
 # AtomText firmware — C124
 
-Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 added test-only IME ON and ON-then-toggle candidates. OTA 1006 removes all IME configuration and restores fixed IME OFF. The source is a release candidate until compiled, signed and verified on hardware.
+Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 added test-only IME ON and ON-then-toggle candidates. OTA 1006 removes all IME configuration and restores fixed IME OFF. OTA 1007 derives the idle LED from the authenticated Bluetooth link and pairing window, without waiting for a text transfer. The source is a release candidate until compiled, signed and verified on hardware.
 
 ## Build / release
 
@@ -18,6 +18,14 @@ Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows 
 - Full eFuse MAC-derived ID is stable; the short advertising name is AV + last six hex digits. It is not an authentication credential. The console checks the complete identity before writes.
 - New pairing, existing MITM bond migration, iOS private-address resolution, fresh key exchange rejection, multiple devices, OTA rollback and USB HID must be verified on physical hardware before routine clinical use.
 
+## LED states (OTA 1007)
+
+- Disconnected or not yet authenticated: off.
+- Physical new-pairing window: amber blink; successful authentication immediately restores the connected mode color regardless of blink phase. Expiry without connection turns it off.
+- Authenticated and idle: blue (Windows decimal), magenta (Windows hexadecimal), teal (Mac Unicode).
+- Receiving/queued/typing: existing amber/cyan/green indicators; OTA retains its amber update indicator. Temporary button feedback is unchanged.
+- The main loop computes the desired LED on every iteration and writes only changed RGB values. It does not require a first text transfer to repaint.
+
 ## Windows IME OFF
 
 - OTA 1006 sends only the dedicated LANG2 IME OFF report (0x91), once before each accepted Windows decimal/hex transfer, regardless of speed. No setting, diagnostic, or toggle remains. The former NVS IME choice is ignored and removed; the Windows/Mac encoding mode and Bluetooth bonds are preserved.
@@ -30,4 +38,5 @@ Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows 
 g++ -std=c++17 firmware/tests/protocol_test.cpp -o /tmp/atom-protocol-test && /tmp/atom-protocol-test
 g++ -std=c++17 firmware/tests/ota_protocol_test.cpp -o /tmp/atom-ota-test && /tmp/atom-ota-test
 g++ -std=c++17 firmware/tests/pairing_gate_test.cpp -o /tmp/atom-pair-test && /tmp/atom-pair-test
+g++ -std=c++17 firmware/tests/led_state_test.cpp -o /tmp/atom-led-test && /tmp/atom-led-test
 ```
