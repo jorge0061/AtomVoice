@@ -253,7 +253,7 @@ async function reviewHeldJev(req,env,text,reference,following,body,id){
  }
  const batch={segments:results,solGroups:groups.map(g=>({from:g.start+1,to:g.end})),judgeCalls:Object.keys(questions).length?1:0};
  const base={judge:'jev',judgeThresholds:thresholds,judgeUsage:j.usage,judgeMs,judgeFailure:j.failure||(failed?'answer_format':undefined),judgeHttpStatus:j.httpStatus,batch};
- if(!groups.length)return json({text,model:JEV_MODEL,route:'fast-pass',judgeStatus:'passed',...base,cost:j.cost,costComplete:!!j.usage});
+ if(!groups.length)return json({text,model:JEV_MODEL,route:'fast-pass',judgeStatus:'passed',...base,cost:j.cost,costComplete:!!j.usage,costBreakdown:{judge:j.cost,proof:0,judgeComplete:!!j.usage,proofComplete:true}});
  // Preserve all passing spans. Merge adjacent failed spans so cross-sentence
  // restarts can be corrected together. Limit concurrent Sol network requests.
  let cursor=0,reviewError=false;
@@ -281,15 +281,16 @@ async function reviewHeldJev(req,env,text,reference,following,body,id){
   }
  }
  await Promise.all(Array.from({length:Math.min(3,groups.length)},()=>runGroup()));
- const usage=addUsages(usages),cost=j.cost+usages.reduce((sum,u)=>sum+responseCost('gpt-6.2-sol',u),0);
+ const usage=addUsages(usages),proofCost=usages.reduce((sum,u)=>sum+responseCost('gpt-6.2-sol',u),0),cost=j.cost+proofCost;
+ const costBreakdown={judge:j.cost,proof:proofCost,judgeComplete:j.status==='skipped'||!!j.usage,proofComplete:usages.length===groups.length&&usages.every(u=>Number.isFinite(u?.outputTokens))};
  // Never send a partially failed review as a successful correction.
- if(reviewError||req.signal.aborted||replacements.size!==groups.length)return json({error:'一部の校閲に失敗しました。録音原文を保持します。',cost},502);
+ if(reviewError||req.signal.aborted||replacements.size!==groups.length)return json({error:'一部の校閲に失敗しました。録音原文を保持します。',cost,costBreakdown},502);
  let output='';for(let i=0;i<spans.length;){
   const g=groups.find(x=>x.start===i);
   if(g){output+=replacements.get(i);i=g.end}else output+=spans[i++]
  }
  for(const group of batch.solGroups)group.corrected=replacements.get(group.from-1);
- return json({text:output,model:'gpt-6.2-sol',route:'sol-review',judgeStatus:failed?'unavailable':j.status==='skipped'?'skipped':'uncertain',...base,usage,cost,costComplete:(j.status==='skipped'||!!j.usage)&&usages.length===groups.length&&usages.every(u=>Number.isFinite(u?.outputTokens))})
+ return json({text:output,model:'gpt-6.2-sol',route:'sol-review',judgeStatus:failed?'unavailable':j.status==='skipped'?'skipped':'uncertain',...base,usage,cost,costComplete:costBreakdown.judgeComplete&&costBreakdown.proofComplete,costBreakdown})
 }
 async function judgeTranscript(req,env,id,target,reference,following){
  let cost=0;
@@ -397,7 +398,7 @@ export async function handleApi(req,env,user){
   const decision=jevRoute?await judgeJev(req,env,b.text,proofContext,proofFollowing):await judgeTranscript(req,env,id,b.text,proofContext,proofFollowing);
   decisionCost=decision.cost;judgeUsage=decision.usage;judgeStatus=decision.status;judgeFailure=decision.failure;judgeHttpStatus=decision.httpStatus;judgeMs=Math.max(0,Date.now()-started);
   if(Number.isFinite(decision.natural)&&Number.isFinite(decision.suspect))judgeScores={natural:decision.natural,suspect:decision.suspect};
-  if(judgeStatus==='passed')return json({text:b.text,model:jevRoute?JEV_MODEL:'gpt-6-luna',route:'fast-pass',...judgeDetails(),cost:decisionCost,costComplete:!!judgeUsage});
+  if(judgeStatus==='passed')return json({text:b.text,model:jevRoute?JEV_MODEL:'gpt-6-luna',route:'fast-pass',...judgeDetails(),cost:decisionCost,costComplete:!!judgeUsage,costBreakdown:{judge:decisionCost,proof:0,judgeComplete:!!judgeUsage,proofComplete:true}});
  }
  if(req.signal.aborted)return json({error:'校閲を中止しました'},499);
  const r=await fetch('https://api.openai.com/v1/'+(proof||referral?'responses':'realtime/client_secrets'),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.OPENAI_API_KEY,'OpenAI-Safety-Identifier':id},body:JSON.stringify(body),signal:upstreamSignal(req,referral?60000:proofModel==='gpt-6.2-sol'&&proof?30000:18000)});
@@ -406,7 +407,7 @@ export async function handleApi(req,env,user){
  if(!proof&&!referral&&d.value)return json({value:d.value});
  if((proof||referral)&&d.status==='completed'){
  const text=d.output.flatMap(i=>i.content||[]).filter(i=>i.type==='output_text').map(i=>i.text).join('').trim();
- if(text){const usage=usageSummary(d.usage);return json({text:normalizeMedicalUnits(referral?text:normalizeNoteEndings(text)),model:proofModel,usage,...(route?{route,...judgeDetails()}:{}),cost:decisionCost+responseCost(proofModel,usage),costComplete:!!usage&&Number.isFinite(usage.outputTokens)&&(!route||judgeStatus==='skipped'||!!judgeUsage)});}
+ if(text){const usage=usageSummary(d.usage),proofCost=responseCost(proofModel,usage),costBreakdown={judge:decisionCost,proof:proofCost,judgeComplete:!route||judgeStatus==='skipped'||!!judgeUsage,proofComplete:!!usage&&Number.isFinite(usage.outputTokens)};return json({text:normalizeMedicalUnits(referral?text:normalizeNoteEndings(text)),model:proofModel,usage,...(route?{route,...judgeDetails()}:{}),cost:decisionCost+proofCost,costComplete:costBreakdown.judgeComplete&&costBreakdown.proofComplete,costBreakdown});}
  }
  return json({error:'処理が完了しませんでした'},502);
  }catch{return json({error:'接続に失敗しました。再試行してください。'},502)}
@@ -1102,6 +1103,57 @@ $('settings').addEventListener('close',()=>{$('guideCode').value='';$('guideCopy
 const yen=()=>{const k='cost-'+(serverURL||'no-api')+'-'+new Date().toISOString().slice(0,7);let x=0;try{x=Number(localStorage.getItem(k)||0)||0}catch{}return [k,x]};
 function addCost(usd){const [k,x]=yen();try{localStorage.setItem(k,String(x+usd*150))}catch{}showCost()}
 function showCost(){$('cost').textContent='今月の概算 ¥'+yen()[1].toFixed(1)}
+function newRecordingMetrics(){return {audio:[],reviews:[],open:true,pending:0,incomplete:false}}
+function recordSpeechCost(metrics,model,seconds){
+ const cost=Math.max(0,seconds)/60*(model==='gpt-transcribe'?.0045:.017);
+ if(metrics)metrics.audio.push({model,seconds:Math.max(0,seconds),cost});
+ addCost(cost)
+}
+function recordingCostLines(metrics){
+ if(!metrics)return [];
+ const money=n=>'¥'+(n*150).toFixed(3), total={audio:0,review:0},charges=new Map();
+ let incomplete=metrics.incomplete;
+ const add=(label,cost,complete=true)=>{
+  const previous=charges.get(label)||{cost:0,complete:true};
+  previous.cost+=Math.max(0,cost);previous.complete&&=complete;charges.set(label,previous);if(!complete)incomplete=true
+ };
+ const audio=[];
+ for(const model of ['gpt-transcribe','gpt-live-transcribe']){
+  const entries=metrics.audio.filter(a=>a.model===model);
+  if(!entries.length)continue;
+  const seconds=entries.reduce((n,a)=>n+a.seconds,0),cost=entries.reduce((n,a)=>n+a.cost,0);
+  total.audio+=cost;audio.push((model==='gpt-transcribe'?'長押し録音':'リアルタイム')+' '+seconds.toFixed(1)+'秒 '+money(cost))
+ }
+ for(const d of metrics.reviews){
+  const judge=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':null,fast=d.route==='fast-pass',label=fast?'6.2 Sol':proofModelLabel(d.model);
+  if(!Number.isFinite(d.cost)||d.cost<0){incomplete=true;continue}
+  total.review+=d.cost;
+  if(d.unattributed){add('判定・校閲（内訳未取得）',d.cost,false);continue}
+  let j=d.costBreakdown?.judge,p=d.costBreakdown?.proof,jc=d.costBreakdown?.judgeComplete!==false,pc=d.costBreakdown?.proofComplete!==false;
+  // Older personal relays return aggregate cost and judge tokens only.
+  if(!Number.isFinite(j)||!Number.isFinite(p)||Math.abs(j+p-d.cost)>1e-10||j<0||p<0){
+   if(!judge||d.judgeStatus==='skipped'){j=0;p=d.cost;jc=true;pc=d.costComplete!==false}
+   else if(fast){j=d.cost;p=0;jc=d.costComplete!==false;pc=true}
+   else if(Number.isFinite(d.judgeUsage?.inputTokens)){
+    j=d.judgeUsage.inputTokens*(judge==='Jev'?.042:.10)/1e6;p=d.cost-j;jc=true;pc=d.costComplete!==false;
+    if(p<0){add('判定・校閲（内訳未取得）',d.cost,false);continue}
+   }else{add('判定・校閲（内訳未取得）',d.cost,false);continue}
+  }
+  if(judge)add(judge,j,jc);
+  add(label,p,pc);
+  if(d.costComplete===false)incomplete=true
+ }
+ const pending=metrics.open||metrics.pending>0;if(!audio.length&&!pending)incomplete=true;
+ const result=['録音単位の概算'+(pending?'（途中集計）':'')];
+ result.push('音声認識 '+(audio.length?money(total.audio):pending?'計測中':'未取得'));
+ if(audio.length>1)result.push(...audio.map(s=>'  '+s));else if(audio.length===1)result.push('  '+audio[0].replace(/ ¥[0-9.]+$/,''));
+ for(const [label,value] of charges)result.push(label+' '+money(value.cost)+(value.complete?'':'（取得分）'));
+ if(!charges.size)result.push('AI校閲 '+(incomplete?'費用未取得':pending?'途中集計':'未使用'));
+ result.push('合計'+(incomplete?'（取得分のみ）':'')+' '+money(total.audio+total.review));
+ if(incomplete)result.push('未取得の費用が含まれない場合があります。');
+ result.push('標準単価・1ドル=150円換算。実際の請求額とは異なります。');
+ return result
+}
 try{const saved=JSON.parse(localStorage.getItem('atom-settings')||'{}');Object.assign(settings,saved);if(!saved.nativeVersion){settings.proofModel='gpt-5.4'}if(saved.termsDefaultVersion!==1){if(saved.terms===PREVIOUS_TRANSCRIPTION_TERMS)settings.terms=DEFAULT_TRANSCRIPTION_TERMS;settings.termsDefaultVersion=1}if(typeof settings.terms!=='string')settings.terms=DEFAULT_TRANSCRIPTION_TERMS;if(saved.speedDefaultVersion!==1){settings.speed=3;settings.speedDefaultVersion=1}if(saved.speedDefaultVersion!==1||saved.termsDefaultVersion!==1)localStorage.setItem('atom-settings',JSON.stringify(settings));if(![0,1,2,3].includes(Number(settings.speed)))settings.speed=3;if(!["D","H","M"].includes(settings.encoding))settings.encoding="D"}catch{}
 settings.source='native';settings.care=false;settings.proofModel=normalizeProofModel(settings.proofModel);
 if(!['hold','continuous'].includes(settings.recordMode))settings.recordMode='hold';if(!['low','medium'].includes(settings.delay))settings.delay='low';if(![1000,1500,2000,3000].includes(Number(settings.pause)))settings.pause=1500;settings.holdProof=settings.holdProof===true;settings.idleStop=IDLE_STOP_OPTIONS.includes(Number(settings.idleStop))?Number(settings.idleStop):20;
@@ -1304,6 +1356,9 @@ function splitLiveSentences(text){
 }
 function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagged=false,armed=false,review=null,canReview=()=>true,format=text=>text}){
  const items=new Map(),after=new Map(),seenEvents=new Set();
+ function finishRecordingItem(v){
+  if(!v.drained){v.drained=true;if(v.metrics&&v.ack)v.metrics.pending=Math.max(0,v.metrics.pending-1)}
+ }
  let tail=null,lastAck=null,auto=armed,busy=false,closed=false,broken=false,checking=false,ended=false,cancelReview=false,reviewController=null;
  const previous=[];let previousGroup=null;
  // No extra transcription or proof requests: use up to 3 prior utterances from this session,
@@ -1333,7 +1388,7 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
   if(!ended||checking||closed)return;
   if([...items.values()].some(v=>!v.drained)){
    disarm('一部の発話順序または確定を確認できません。内容を確認してください');
-   for(const v of items.values())if(!v.drained){v.drained=true;if(v.final)rows.push({id:v.id+':unverified',text:v.final,state:'unverified'});else if(v.delta)rows.push({id:v.id+':partial',text:v.delta,state:'failed'})}
+   for(const v of items.values())if(!v.drained){finishRecordingItem(v);if(v.metrics)v.metrics.incomplete=true;if(v.final)rows.push({id:v.id+':unverified',text:v.final,state:'unverified',recordingMetrics:v.metrics});else if(v.delta)rows.push({id:v.id+':partial',text:v.delta,state:'failed',recordingMetrics:v.metrics})}
   }
  }
  function drain(){
@@ -1352,7 +1407,7 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
     Promise.resolve().then(async()=>{
      if(cancelReview||closed||!canReview())return {issue:'校閲未実施'};
      try{
-      const p=await review(raw,request.signal,context(),following(v),v.whole===true);
+      const p=await review(raw,request.signal,context(),following(v),v.whole===true,v.metrics);
       if(cancelReview||closed||!canReview())return {issue:'校閲未実施'};
       if(!p?.text?.trim())return {issue:'校閲失敗'};
       const candidate=p.text.trim(),uncertain=!!p.uncertain||/【要確認|要確認[：:]/.test(candidate);
@@ -1361,7 +1416,7 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
      }catch{return {issue:'校閲失敗'}}
     }).then(p=>{
      if(reviewController===request)reviewController=null;checking=false;if(closed)return;
-     v.reviewed=true;v.reviewInfo={raw,corrected:p.text??null,diagnostics:p.diagnostics||[],issue:p.issue||'',routeNote:p.routeNote||''};
+     v.reviewed=true;if(!p.text&&v.metrics)v.metrics.incomplete=true;v.reviewInfo={raw,corrected:p.text??null,diagnostics:p.diagnostics||[],issue:p.issue||'',routeNote:p.routeNote||''};
      if(p.issue){
       v.reviewRequired=true;v.warning=p.warning||null;v.original=raw;
       if(p.text){v.final=p.text;v.note=p.issue+' · 校閲案'+(p.routeNote?' · '+p.routeNote:'')}
@@ -1376,15 +1431,15 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
     });
     return;
    }
-   v.drained=true;tail=v.id;
-   if(v.error){rows.push({id:v.id+':error',text:v.delta||'認識できなかった発話',state:'failed'});disarm('音声認識に失敗しました。自動送信を停止しました');continue}
+   finishRecordingItem(v);tail=v.id;
+   if(v.error){if(v.metrics)v.metrics.incomplete=true;rows.push({id:v.id+':error',text:v.delta||'認識できなかった発話',state:'failed',recordingMetrics:v.metrics});disarm('音声認識に失敗しました。自動送信を停止しました');continue}
    // Use the recognition original, not an unconfirmed AI proposal, as context.
    if(v.final){previous.push((v.original||v.final).slice(-360));if(previous.length>3)previous.shift()}
    // Keep flagged multi-sentence utterances together and retain the original.
-   if(v.reviewRequired){rows.push({id:v.id+':0',text:v.final,state:auto&&sendFlagged?'queued':'unsent',note:v.note,reviewRequired:true,original:v.original,warning:v.warning,reviewInfo:v.reviewInfo});continue}
+   if(v.reviewRequired){rows.push({id:v.id+':0',text:v.final,state:auto&&sendFlagged?'queued':'unsent',note:v.note,reviewRequired:true,original:v.original,warning:v.warning,reviewInfo:v.reviewInfo,recordingMetrics:v.metrics});continue}
    const formatted=format(v.final);
    const sentences=v.whole?(formatted?[formatted]:[]):splitLiveSentences(formatted);
-   for(let i=0;i<sentences.length;i++)rows.push({id:v.id+':'+i,text:sentences[i],state:auto?'queued':'unsent',note:v.note||'',reviewInfo:v.reviewInfo||{raw:v.final,corrected:null,diagnostics:[]}});
+   for(let i=0;i<sentences.length;i++)rows.push({id:v.id+':'+i,text:sentences[i],state:auto?'queued':'unsent',note:v.note||'',reviewInfo:v.reviewInfo||{raw:v.final,corrected:null,diagnostics:[]},recordingMetrics:v.metrics});
   }
   retainUnordered();notify();void pump();
  }
@@ -1393,21 +1448,21 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
   const type=e.type,id=e.item_id;
   if(typeof id!=='string'||!id)return false;
   if(type==='input_audio_buffer.committed'){
-   const v=item(id);if(v.ack)return false;
+   const v=item(id);v.metrics??=e.recordingMetrics||null;if(v.ack)return false;
    const prev=e.previous_item_id===undefined?lastAck:e.previous_item_id;
    if(prev===id||after.has(prev)&&after.get(prev)!==id){
     broken=true;disarm('発話順序を確認できません。自動送信を停止しました');return false
    }
-   v.ack=true;v.whole=e.whole_recording===true;v.group=typeof e.context_group==='string'?e.context_group:'session';after.set(prev,id);lastAck=id;drain();return false
+   v.ack=true;if(v.metrics)v.metrics.pending++;v.whole=e.whole_recording===true;v.group=typeof e.context_group==='string'?e.context_group:'session';after.set(prev,id);lastAck=id;drain();return false
   }
   if(type==='conversation.item.input_audio_transcription.delta'){
-   const v=item(id);if(v.done)return false;
+   const v=item(id);v.metrics??=e.recordingMetrics||null;if(v.done)return false;
    if(e.event_id&&seenEvents.has(e.event_id))return false;
    if(e.event_id)seenEvents.add(e.event_id);
    v.delta+=String(e.delta||'');notify();return false
   }
   if(type==='conversation.item.input_audio_transcription.completed'||type==='conversation.item.input_audio_transcription.failed'){
-   const v=item(id);if(v.done)return false;
+   const v=item(id);v.metrics??=e.recordingMetrics||null;if(v.done)return false;
    v.done=true;v.error=type.endsWith('.failed');v.final=v.error?'':String(e.transcript||'').trim();
    if(v.error)disarm('音声認識に失敗しました。自動送信を停止しました');
    drain();return true
@@ -1543,12 +1598,12 @@ function showLiveInfo(row){
   };
   displayUsage(name||'判定',d.judgeUsage,true);
   displayUsage(proofModelLabel(d.model),d.usage);
-  if(Number.isFinite(d.cost))result.push((d.costComplete===false?'取得分の概算費用 ¥':'概算費用 ¥')+(d.cost*150).toFixed(3)+'（1ドル=150円・標準単価）');
+  if(Number.isFinite(d.cost))result.push((d.costComplete===false?'校閲処理の取得分の概算費用 ¥':'校閲処理の概算費用 ¥')+(d.cost*150).toFixed(3)+'（1ドル=150円・標準単価）');
   if(Number.isFinite(d.judgeMs)&&d.judgeStatus!=='skipped')result.push('判定 '+(d.judgeMs/1000).toFixed(2)+' 秒');
   if(Number.isFinite(d.elapsedMs))result.push('校閲処理 '+(d.elapsedMs/1000).toFixed(2)+' 秒');
   return result.join('\n')
  });
- $('liveInfoRoute').textContent=lines.filter(Boolean).join('\n\n');$('liveInfoMetrics').open=false;$('liveInfoMetrics').hidden=!$('liveInfoRoute').textContent;
+ $('liveInfoRoute').textContent=[recordingCostLines(row.recordingMetrics).join('\n'),...lines].filter(Boolean).join('\n\n');$('liveInfoMetrics').open=false;$('liveInfoMetrics').hidden=!$('liveInfoRoute').textContent;
  $('liveInfo').showModal()
 }
 function renderLive(){
@@ -1594,12 +1649,13 @@ function setWorkflow(on){
  setAutoMode(false);liveSession?.close();liveSession=null;liveMode=on;field.blur();$('corrected').blur();
  syncProofMode();update();
 }
-function newLiveSession(){
+let continuousRecordingMetrics=null;
+function newLiveSession(metrics=null){
  liveSession?.close();
  const prefix='s'+(++liveSerial)+':';
  // The per-session namespace protects against IDs repeated in another connection.
- const q=makeRealtimeQueue({rows:liveRows,send:text=>sendTransfer(text,true,{clear:false}),canSend:liveCanSend,change:update,halt:reason=>{liveArmed=false;message(reason)},warn:reason=>message(reason),sendFlagged:true,armed:liveArmed,format:text=>normalizeMedicalUnits(normalizeNoteEndings(text)),review:settings.holdProof?(text,signal,context,following,whole)=>proofDocument(text,true,signal,context,following,whole):null,canReview:()=>liveMode&&!document.hidden});
- liveSession={...q,event:e=>q.event({...e,item_id:typeof e.item_id==='string'?prefix+e.item_id:e.item_id,previous_item_id:typeof e.previous_item_id==='string'?prefix+e.previous_item_id:e.previous_item_id}),get busy(){return q.busy},get reviewing(){return q.reviewing},get auto(){return q.auto},get waiting(){return q.waiting}};
+ const q=makeRealtimeQueue({rows:liveRows,send:text=>sendTransfer(text,true,{clear:false}),canSend:liveCanSend,change:update,halt:reason=>{liveArmed=false;message(reason)},warn:reason=>message(reason),sendFlagged:true,armed:liveArmed,format:text=>normalizeMedicalUnits(normalizeNoteEndings(text)),review:settings.holdProof?(text,signal,context,following,whole,record)=>proofDocument(text,true,signal,context,following,whole,record):null,canReview:()=>liveMode&&!document.hidden});
+ liveSession={...q,event:e=>q.event({...e,recordingMetrics:e.recordingMetrics||metrics,item_id:typeof e.item_id==='string'?prefix+e.item_id:e.item_id,previous_item_id:typeof e.previous_item_id==='string'?prefix+e.previous_item_id:e.previous_item_id}),get busy(){return q.busy},get reviewing(){return q.reviewing},get auto(){return q.auto},get waiting(){return q.waiting}};
  renderLive();
 }
 $('workflowLive').onclick=()=>setWorkflow(true);
@@ -1704,7 +1760,7 @@ async function api(path,data,signal){
  if(path==='/proof'&&data.clinical&&data.model==='auto-jev'&&!jevConfigured)throw Error('JevのAPIキーを個人サーバーに登録してページを再読み込みしてください');
  const r=await personalFetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Atom':'1'},body:JSON.stringify(data),...(signal?{signal}:{})});
  let d;try{d=await r.json()}catch{throw Error('専用サーバーの設定または接続を確認してください')}
- if(!r.ok){if(Number.isFinite(d.cost)&&d.cost>0)addCost(d.cost);throw Error(d.error||'APIエラー '+r.status)}
+ if(!r.ok){if(Number.isFinite(d.cost)&&d.cost>0)addCost(d.cost);const err=Error(d.error||'APIエラー '+r.status);if(Number.isFinite(d.cost))err.recordingCost=d.cost;throw err}
  const isRouted=data.model==='auto'||data.model==='auto-jev',judgeModel=data.model==='auto-jev'?'jev-1.16.0':'gpt-6-luna';
  const validFast=path==='/proof'&&data.clinical===true&&d.model===judgeModel&&d.route==='fast-pass'&&d.text===data.text;
  if(isDocument&&((data.model==='gpt-6.2-sol'&&d.model!=='gpt-6.2-sol')||(isRouted&&d.model!=='gpt-6.2-sol'&&!validFast))){addCost(d.cost||0);throw Error('専用APIサーバーが選択したモデルを使用しませんでした。更新を確認してください')}
@@ -1770,20 +1826,21 @@ function numericReview(raw,text){
  if(unitMismatch||(!numericMismatch&&JSON.stringify(ua)!==JSON.stringify(ub)))return {before:a.join('、')+(ua.length?' ／ '+ua.map(x=>x.value+' '+x.unit).join('、'):''),after:b.join('、')+(ub.length?' ／ '+ub.map(x=>x.value+' '+x.unit).join('、'):'')};
  return {before:a.join('、'),after:b.join('、')}
 }
-async function proof(s,context='',clinical=false,signal,following='',whole=false){
- const t=performance.now(),d=await api('/proof',{text:s,model:settings.proofModel,...(context?{context}:{}),...(clinical?{clinical:true,...(following?{following}:{}),...(whole&&settings.proofModel==='auto-jev'?{hold:true}:{})}:{})},signal);
+async function proof(s,context='',clinical=false,signal,following='',whole=false,metrics=null){
+ const t=performance.now();let d;try{d=await api('/proof',{text:s,model:settings.proofModel,...(context?{context}:{}),...(clinical?{clinical:true,...(following?{following}:{}),...(whole&&settings.proofModel==='auto-jev'?{hold:true}:{})}:{})},signal)}catch(e){if(metrics){metrics.incomplete=true;if(Number.isFinite(e.recordingCost))metrics.reviews.push({cost:e.recordingCost,costComplete:false,unattributed:true})}throw e}
  addCost(d.cost||0);
  d.text=normalizeMedicalUnits(clinical?normalizeNoteEndings(d.text):d.text);const warning=numericReview(s,d.text);
  const judgeName=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
  const fastPass=d.route==='fast-pass',routed=d.route==='sol-review';
  const routeNote=d.batch?(fastPass?'Jev 全文通過':d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':d.judgeStatus==='unavailable'?'Jev 判定失敗 → 6.2 Sol 校閲':'Jev 一括判定 → 6.2 Sol 部分校閲'):judgeName?(fastPass?judgeName+' 高速判定済':routed?(d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':judgeName+(d.judgeStatus==='unavailable'?' 判定失敗'+(judgeName==='Jev'?'（'+jevFailureLabel(d.judgeFailure,d.judgeHttpStatus)+'）':'')+' → ':' → ')+'6.2 Sol 校閲済'):''):'';
  $('latency').textContent=(routeNote||proofModelLabel(d.model)+(fastPass?' 高速判定':' 校閲'))+' '+((performance.now()-t)/1000).toFixed(2)+'秒'+(judgeName&&d.judgeStatus!=='skipped'&&Number.isFinite(d.judgeMs)?'（判定 '+(d.judgeMs/1000).toFixed(2)+'秒）':'');
- const diagnostics=[{raw:s,corrected:d.text,model:d.model,route:d.route,routeNote,judge:d.judge,judgeStatus:d.judgeStatus,judgeScores:d.judgeScores,judgeThresholds:d.judgeThresholds,judgeMs:d.judgeMs,judgeFailure:d.judgeFailure,judgeHttpStatus:d.judgeHttpStatus,judgeSkipReason:d.judgeSkipReason,judgeUsage:d.judgeUsage,batch:d.batch,usage:d.usage,cost:Number.isFinite(d.cost)?d.cost:undefined,costComplete:d.costComplete,elapsedMs:Math.max(0,performance.now()-t)}];
+ const diagnostics=[{raw:s,corrected:d.text,model:d.model,route:d.route,routeNote,judge:d.judge,judgeStatus:d.judgeStatus,judgeScores:d.judgeScores,judgeThresholds:d.judgeThresholds,judgeMs:d.judgeMs,judgeFailure:d.judgeFailure,judgeHttpStatus:d.judgeHttpStatus,judgeSkipReason:d.judgeSkipReason,judgeUsage:d.judgeUsage,batch:d.batch,usage:d.usage,cost:Number.isFinite(d.cost)?d.cost:undefined,costComplete:d.costComplete,costBreakdown:d.costBreakdown,elapsedMs:Math.max(0,performance.now()-t)}];
+ if(metrics)metrics.reviews.push(diagnostics[0]);
  return {text:d.text,warning,fastPass,routeNote,diagnostics,...(clinical?{uncertain:/【要確認|要確認[：:]/.test(d.text)}:{})}
 }
-async function proofDocument(raw,clinical=false,signal,prior='',following='',whole=false){
+async function proofDocument(raw,clinical=false,signal,prior='',following='',whole=false,metrics=null){
  if(signal?.aborted)throw Error('校閲を中止しました');
- if(raw.length<=600||(clinical&&whole&&settings.proofModel==='auto-jev'&&raw.length<=1800))return proof(raw,clinical?prior.slice(-360):'',clinical,signal,clinical?following.slice(0,180):'',whole);
+ if(raw.length<=600||(clinical&&whole&&settings.proofModel==='auto-jev'&&raw.length<=1800))return proof(raw,clinical?prior.slice(-360):'',clinical,signal,clinical?following.slice(0,180):'',whole,metrics);
  const blocks=[];let remaining=raw;
  while(remaining){
   const b=proofChunk(remaining);
@@ -1795,7 +1852,7 @@ async function proofDocument(raw,clinical=false,signal,prior='',following='',who
  for(let i=0;i<blocks.length;i++){const block=blocks[i];
   if(signal?.aborted||(clinical&&document.hidden))throw Error('追加の校閲を停止しました');
   if(!block.trim()){text+=block;context=(context+block).slice(-contextLimit);continue}
-  const p=await proof(block,context,clinical,signal,clinical?(blocks[i+1]||following).slice(0,180):'',whole);if(p.diagnostics)diagnostics.push(...p.diagnostics);if(p.warning)warnings.push(p.warning);uncertain||=!!p.uncertain;fastPass&&=p.fastPass===true;
+  const p=await proof(block,context,clinical,signal,clinical?(blocks[i+1]||following).slice(0,180):'',whole,metrics);if(p.diagnostics)diagnostics.push(...p.diagnostics);if(p.warning)warnings.push(p.warning);uncertain||=!!p.uncertain;fastPass&&=p.fastPass===true;
   const leading=block.match(/^\s*/)[0],trailing=block.match(/\s*$/)[0];
   const corrected=leading+p.text.trim()+trailing;text+=corrected;context=(context+(clinical?'\n':'')+(p.warning||p.uncertain?block:corrected)).slice(-contextLimit);
  }
@@ -1894,7 +1951,7 @@ async function start(){
  const ensure=()=>{if(!valid())throw Error('録音を中止しました')};update();
  try{
   if(!await confirmUI(micOnly?'マイク動作テスト':'音声入力を開始',micOnly?'ネットに音声は送信しません。':'音声をOpenAIへ送信します。','開始'))return;
-  ensure();if(liveMode)newLiveSession();
+  ensure();if(liveMode){continuousRecordingMetrics=newRecordingMetrics();newLiveSession(continuousRecordingMetrics)}else continuousRecordingMetrics=null;
   status('マイクに接続中');stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
   ensure();
   const Audio=window.AudioContext||window.webkitAudioContext;ctx=new Audio();await ctx.resume();ensure();analyser=ctx.createAnalyser();analyser.fftSize=1024;ctx.createMediaStreamSource(stream).connect(analyser);
@@ -1923,7 +1980,7 @@ function cleanup(){clearInterval(timer);timer=null;clearTimeout(continuousConnec
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function stop(flush,reason=''){
  if(!recording||finishing)return;if(reason)message(reason);if(liveMode&&!flush)liveStopAuto();finishing=true;recording=false;clearInterval(timer);elapsed=performance.now()-started;update();status('確定処理中');
- if(!micOnly){addCost(elapsed/60000*.017);if(flush&&firstVoice)commit();stream?.getTracks().forEach(t=>t.enabled=false);
+ if(!micOnly){recordSpeechCost(continuousRecordingMetrics,'gpt-live-transcribe',elapsed/1000);if(continuousRecordingMetrics)continuousRecordingMetrics.open=false;if(flush&&firstVoice)commit();stream?.getTracks().forEach(t=>t.enabled=false);
   const deadline=performance.now()+8000;while(awaiting>0&&performance.now()<deadline&&flush&&!document.hidden)await sleep(100);
   if(awaiting>0){if(liveMode)liveStopAuto();message('末尾の認識に失敗しました。確定済みの文章を確認してください。')}
  }
@@ -2000,7 +2057,7 @@ async function holdStart(){
   holdInvalidated=false;newLiveSession();
  }
  // The whole burst shares one sequence, even with several requests in flight.
- const h={cancelled:false,released:false,locked:false,recorder:null,parts:[],voiced:0,peak:0,started:0,controller:new AbortController(),q:liveSession};
+ const h={cancelled:false,released:false,locked:false,recorder:null,parts:[],voiced:0,peak:0,started:0,controller:new AbortController(),q:liveSession,metrics:newRecordingMetrics()};
  held=h;starting=true;$('time').textContent=$('holdTime').textContent='00:00';if(!liveWorkPending())message('');update();
  try{
   // Fast path: no await, permission request or new AudioContext on later presses.
@@ -2028,7 +2085,7 @@ async function holdStart(){
  }catch(e){if(held===h&&!h.cancelled){releaseWarmMic();message(e.message||'マイクを利用できません')}resetHeld(h)}
 }
 function completeHeld(h,text,failed=false){
- if(h.completed)return;h.completed=true;
+ if(h.completed)return;h.completed=true;if(!h.rtc?.active)h.metrics.open=false;if(failed)h.metrics.incomplete=true;
  holdJobs.delete(h.id);
  h.q.event({type:failed?'conversation.item.input_audio_transcription.failed':'conversation.item.input_audio_transcription.completed',item_id:h.id,transcript:text});
  update();
@@ -2045,7 +2102,7 @@ async function holdStop(cancel=false,reason=''){
  // Reserve order before any asynchronous encoding/upload. Cancelled or silent
  // gestures never reserve a slot, incur API requests, or delay later speech.
  const voiced=!cancel&&duration>=300&&h.voiced>=2&&h.peak>=.012;
- if(voiced){h.id='hold'+(++holdSerial);holdJobs.set(h.id,h);h.q.event({type:'input_audio_buffer.committed',item_id:h.id,context_group:h.id,whole_recording:true})}
+ if(voiced){h.id='hold'+(++holdSerial);holdJobs.set(h.id,h);h.q.event({type:'input_audio_buffer.committed',item_id:h.id,context_group:h.id,whole_recording:true,recordingMetrics:h.metrics})}
  try{if(h.recorder.state!=='inactive')h.recorder.stop()}catch{h.error=true}
  // Release the UI immediately; stop() has already made this recorder inactive.
  resetHeld(h);
@@ -2069,7 +2126,7 @@ async function uploadHeldClip(h,duration){
   const t=performance.now();h.uploadTimeout=setTimeout(()=>h.controller.abort(),35000);
   const r=await personalFetch('/transcribe',{method:'POST',headers:{'X-Atom':'1'},body:form,signal:h.controller.signal});
   const d=await r.json();if(!r.ok)throw Error(d.error||'文字起こしエラー '+r.status);
-  addCost((Number.isFinite(d.seconds)?d.seconds:duration/1000)/60*.0045);
+  recordSpeechCost(h.metrics,'gpt-transcribe',Number.isFinite(d.seconds)?d.seconds:duration/1000);
   if(h.cancelled||document.hidden)return;
   const text=String(d.text||'').trim();
   $('latency').textContent='文字起こし '+((performance.now()-t)/1000).toFixed(2)+'秒';
@@ -2104,7 +2161,7 @@ function lockedEvent(h,e){
   else prev='lock'+h.id+':'+prev;
   r.lastAck=key;
  }
- if(h.q.event({...v,item_id:key,previous_item_id:prev,context_group:h.id,event_id:v.event_id?'lock'+h.id+':'+v.event_id:undefined}))r.awaiting=Math.max(0,r.awaiting-1);
+ if(h.q.event({...v,item_id:key,previous_item_id:prev,context_group:h.id,recordingMetrics:h.metrics,event_id:v.event_id?'lock'+h.id+':'+v.event_id:undefined}))r.awaiting=Math.max(0,r.awaiting-1);
 }
 async function beginLockedRealtime(h){
  if(!h||held!==h||!h.locked||h.released||!h.recorder||h.rtc)return;
@@ -2143,7 +2200,7 @@ async function beginLockedRealtime(h){
   // when silent, so realtime finals always follow earlier held clips.
   const duration=performance.now()-h.started;
   h.recorder.stop();
-  h.id='hold'+(++holdSerial);holdJobs.set(h.id,h);h.q.event({type:'input_audio_buffer.committed',item_id:h.id,context_group:h.id});
+  h.id='hold'+(++holdSerial);holdJobs.set(h.id,h);h.q.event({type:'input_audio_buffer.committed',item_id:h.id,context_group:h.id,recordingMetrics:h.metrics});
   clearTimeout(h.limit);clearTimeout(r.connectTimer);r.started=performance.now();r.active=true;r.track.enabled=true;
   h.limit=setTimeout(()=>void holdStop(false,'5分に達したため録音を終了します'),300000);
   if(duration>=300&&h.voiced>=2&&h.peak>=.012)void uploadHeldClip(h,duration);
@@ -2172,7 +2229,7 @@ async function stopLockedRealtime(h,cancel=false,reason=''){
   while(holdJobs.size&&Date.now()<deadline&&!document.hidden&&!h.cancelled)await sleep(100);
   if(holdJobs.size||document.hidden||h.cancelled){liveStopAuto('固定前の音声を確認できません。表示された文章を確認してください');cancel=true}
  }
- h.q.finish({cancel});addCost(activeMs/60000*.017);
+ h.q.finish({cancel});recordSpeechCost(h.metrics,'gpt-live-transcribe',activeMs/1000);h.metrics.open=false;if(cancel)h.metrics.incomplete=true;
  // Do not start another hold on a queue already marked finished.
  while(h.q.busy||liveRows.some(v=>v.state==='queued'||v.state==='sending'))await sleep(100);
  finishing=false;resetHeld(h);update();

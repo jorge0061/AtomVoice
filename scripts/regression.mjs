@@ -85,10 +85,10 @@ routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jev
 assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].url,'https://api.typesafe.ai/v1/systemone');
 assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'manual');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
 assert.equal(routeCalls[0].body.model,'jev-1.16.0');assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});assert.equal(routeCalls[0].body.questions.natural.type,'noul');
-assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert.deepEqual(routed.judgeScores,{natural:.99,suspect:.01});assert.deepEqual(routed.judgeThresholds,{minNatural:.85,maxSuspect:.60});assert(Math.abs(routed.cost-.0000042)<1e-12);
+assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert.deepEqual(routed.judgeScores,{natural:.99,suspect:.01});assert.deepEqual(routed.judgeThresholds,{minNatural:.85,maxSuspect:.60});assert(Math.abs(routed.cost-.0000042)<1e-12);assert.deepEqual(routed.costBreakdown,{judge:routed.cost,proof:0,judgeComplete:true,proofComplete:true});
 for(const answers of [nouls(.6,.3),nouls(.99,.601),nouls(.849,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
  jevResult=answers;routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
- assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);
+ assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);assert(Math.abs(routed.costBreakdown.proof-.0003)<1e-12);assert(Math.abs(routed.costBreakdown.judge-.0000042)<1e-12);
 }
 // Replay actual measured scores of fixed synthetic snippets: verify route
 // logic, not provider accuracy or clinical truth. Boundary values inclusive.
@@ -190,6 +190,7 @@ assert.deepEqual(calls.map(x=>x.target),[batchParts[1],batchParts[3]]);assert.eq
 assert(routeCalls.slice(1).every(x=>JSON.stringify(x.body.input[0])===JSON.stringify(fixedPrefix)&&x.body.store===false));
 assert.equal(heldBatchResult.usage.inputTokens,2600);assert.equal(heldBatchResult.usage.cachedTokens,2274);assert.equal(heldBatchResult.usage.outputTokens,80);assert.equal(heldBatchResult.judgeUsage.inputTokens,900);assert(heldBatchResult.costComplete);
 assert(Math.abs(heldBatchResult.cost-(900*.042+2*(163*2+1137*.1+40*10))/1e6)<1e-12);
+assert.equal(heldBatchResult.costBreakdown.judge,900*.042/1e6);assert(Math.abs(heldBatchResult.costBreakdown.proof-2*(163*2+1137*.1+40*10)/1e6)<1e-12);assert(heldBatchResult.costBreakdown.judgeComplete&&heldBatchResult.costBreakdown.proofComplete);
 batchAnswers=batchScores(5,[2,3]);heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.length,2);assert.deepEqual(heldBatchResult.batch.solGroups,[{from:2,to:3,corrected:'心エコーで評価した。胸痛は認めません。'}]);assert.equal(JSON.parse(routeCalls[1].body.input[1].content[0].text).target,batchParts[1]+batchParts[2]);
 batchAnswers=batchScores(5);delete batchAnswers.suspect_2;heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.length,2);assert.equal(heldBatchResult.batch.segments[1].status,'unavailable');assert.equal(heldBatchResult.judgeFailure,'answer_format');
 batchHTTP=503;heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.length,2);assert.equal(heldBatchResult.judgeStatus,'unavailable');assert.equal(routeCalls[1].body.input[1].content[0].text,batchText);assert.equal(heldBatchResult.batch.solGroups.length,1);batchHTTP=0;
@@ -341,7 +342,7 @@ console.log('Device metrics parsing, actual mode, and stale/mismatched report re
 const settingsSource=client.slice(client.indexOf('const PROOF_MODELS='),client.indexOf('let enabled='));
 const restoreSource=client.slice(client.indexOf("try{const saved=JSON.parse(localStorage.getItem('atom-settings')"),client.indexOf('function message('));
 const restore=new Function('localStorage',settingsSource+restoreSource+';return settings');
-const storage=initial=>({value:JSON.stringify(initial),getItem(key){return key==='atom-personal-server-v1'?workerURL:key==='atom-settings'?this.value:null},setItem(key,value){if(key==='atom-settings')this.value=value}});
+const storage=initial=>({value:JSON.stringify(initial),costs:new Map(),getItem(key){return key==='atom-personal-server-v1'?workerURL:key==='atom-settings'?this.value:this.costs.get(key)??null},setItem(key,value){if(key==='atom-settings')this.value=value;else if(key.startsWith('cost-'))this.costs.set(key,value)}});
 let prefs=storage({speed:0,terms:'PCI',nativeVersion:1});
 assert.equal(restore(prefs).speed,3);assert.equal(restore(prefs).terms,'PCI');
 assert.equal(restore(storage({speed:1,speedDefaultVersion:1})).speed,1);
@@ -634,8 +635,10 @@ const hold=heldMock();await flushTick();hold.app.setWorkflow(true);assert(hold.a
 hold.app.arm();await hold.app.holdStart();assert(hold.app.state().recording);hold.tick();assert.equal(hold.uploads.length,0);assert.equal(hold.sendCalls.length,0);
 const heldDone=hold.app.holdStop();await flushTick();assert.equal(hold.uploads.length,1);assert(!hold.tracks[0].stopped);assert(hold.app.state().warm);assert.equal(hold.sendCalls.length,0);
 await hold.result('テストです。');await heldDone;assert.deepEqual(hold.sendCalls,['テストです。']);assert(hold.app.state().liveArmed);assert.equal(hold.app.getRows()[0].state,'sent');assert(!hold.app.state().held);
+const firstRecording=hold.app.getRows()[0].recordingMetrics;assert.equal(firstRecording.audio.length,1);assert.equal(firstRecording.audio[0].seconds,.5);assert(!firstRecording.open&&!firstRecording.pending);hold.nodes.get('liveList').children[0].children[1].onclick();assert.match(hold.nodes.get('liveInfoRoute').textContent,/録音単位の概算[\s\S]*音声認識 ¥0\.006[\s\S]*長押し録音 0\.5秒[\s\S]*AI校閲 未使用[\s\S]*合計 ¥0\.006/);hold.nodes.get('closeLiveInfo').onclick();assert(Math.abs([...hold.prefsStorage.costs.values()].reduce((n,x)=>n+Number(x),0)-.005625)<1e-10);
 // Second independent hold, identical speech is intentional, not duplicated by events.
 const warmStart=hold.app.holdStart();assert(hold.app.state().recording);await warmStart;assert.equal(hold.tracks.length,1);hold.tick();const second=hold.app.holdStop();await flushTick();await hold.result('テストです。');await second;assert.deepEqual(hold.sendCalls,['テストです。','テストです。']);
+assert.notEqual(hold.app.getRows()[1].recordingMetrics,firstRecording);assert.equal(hold.app.getRows()[1].recordingMetrics.audio.length,1);assert.equal(firstRecording.audio.length,1);assert(Math.abs([...hold.prefsStorage.costs.values()].reduce((n,x)=>n+Number(x),0)-.01125)<1e-10);
 hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();assert.equal(hold.uploads.length,2);assert.match(hold.nodes.get('msg').textContent,/送信しません/);
 // Cancel and short release before mic permission resolution: no upload or leaked mic.
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
@@ -658,6 +661,7 @@ assert.match(review.nodes.get('liveInfoRoute').textContent,/キャッシュ再�
 assert.match(review.nodes.get('liveInfoRoute').textContent,/キャッシュ書き込み 0 tokens/);
 assert.match(review.nodes.get('liveInfoRoute').textContent,/うち推論 60 tokens/);
 assert.match(review.nodes.get('liveInfoRoute').textContent,/概算費用 ¥0.225/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/音声認識 ¥0\.006[\s\S]*Jev ¥0\.003[\s\S]*6\.2 Sol ¥0\.222[\s\S]*合計 ¥0\.231/);assert(Math.abs([...review.prefsStorage.costs.values()].reduce((n,x)=>n+Number(x),0)-.230625)<1e-10);
 
 assert.equal(review.sendCalls.length,1);assert.equal(review.proofCalls.length,1);assert(!review.nodes.get('ask').open);
 review.nodes.get('closeLiveInfo').onclick();assert(!review.nodes.get('liveInfo').open);assert.equal(review.nodes.get('liveInfoRoute').textContent,'');assert(review.nodes.get('liveInfoMetrics').hidden);assert.equal(review.nodes.get('liveInfoParts').children.length,0);assert(review.nodes.get('liveInfoPartsSection').hidden);
@@ -671,6 +675,7 @@ batchHold.setProof({text:batchOutput,model:'gpt-6.2-sol',route:'sol-review',judg
 await batchHold.app.holdStart();batchHold.tick();const batchHoldDone=batchHold.app.holdStop();await flushTick();await batchHold.result(batchInput);await batchHoldDone;await flushTick();
 assert.deepEqual(batchHold.proofCalls,[{text:batchInput,model:'auto-jev',clinical:true,hold:true}]);assert.equal(batchHold.app.getRows().length,1);assert.deepEqual(batchHold.sendCalls,[batchOutput]);
 batchHold.nodes.get('liveList').children[0].children[1].onclick();assert.match(batchHold.nodes.get('liveInfoRoute').textContent,/Jev 1回・2区間判定 \/ Sol 1回（1区間）/);assert.match(treeText(batchHold.nodes.get('liveInfoParts')),/区間 1[\s\S]*Jev 通過[\s\S]*平素より大変お世話になっております。[\s\S]*Sol：省略（原文保持）/);assert.match(treeText(batchHold.nodes.get('liveInfoParts')),/区間 2[\s\S]*Jev 要校閲[\s\S]*新エコーで評価した。[\s\S]*6.2 Sol 校閲結果[\s\S]*心エコーで評価した。/);assert.equal(batchHold.nodes.get('liveInfoParts').children.length,2);assert(!batchHold.nodes.get('liveInfoMetrics').open);
+assert.equal(batchHold.app.getRows()[0].recordingMetrics.reviews.length,1);assert.match(batchHold.nodes.get('liveInfoRoute').textContent,/合計 ¥0\.156/);
 batchHold.nodes.get('closeLiveInfo').onclick();
 const savedBatchInfo=batchHold.app.getRows()[0].reviewInfo.diagnostics[0].batch;
 batchHold.app.getRows()[0].reviewInfo.diagnostics[0].batch={judgeCalls:1,segments:[{id:1,raw:'結果をご報告。',status:'uncertain',natural:.4,suspect:.8},{id:2,raw:'経過をご報告します。',status:'uncertain',natural:.5,suspect:.7}],solGroups:[{from:1,to:2,corrected:'経過をご報告します。'}]};
@@ -961,6 +966,7 @@ locked.rtEvent({type:'input_audio_buffer.committed',item_id:'rt2',previous_item_
 locked.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'rt2',transcript:'続く文です。'});await flushTick();
 assert.deepEqual(locked.sendCalls,['固定前の文です。','固定後の文です。','続く文です。']);
 await locked.app.holdStop();assert(!locked.app.state().recording);assert(!locked.app.state().held);assert.equal(locked.clones[0].stopped,true);assert.equal(locked.uploads.length,1);assert(locked.app.state().liveArmed);
+const hybridMetrics=locked.app.getRows()[0].recordingMetrics;assert.equal(hybridMetrics.audio.length,2);assert(!hybridMetrics.open&&!hybridMetrics.pending);assert(locked.app.getRows().every(r=>r.recordingMetrics===hybridMetrics));locked.nodes.get('liveList').children[1].children[1].onclick();assert.match(locked.nodes.get('liveInfoRoute').textContent,/音声認識 ¥[0-9.]+[\s\S]*長押し録音 0\.5秒 ¥0\.006[\s\S]*リアルタイム [0-9.]+秒 ¥[0-9.]+[\s\S]*合計/);assert(Math.abs([...locked.prefsStorage.costs.values()].reduce((n,x)=>n+Number(x),0)-hybridMetrics.audio.reduce((n,x)=>n+x.cost*150,0))<1e-10);locked.nodes.get('closeLiveInfo').onclick();
 await locked.app.holdStart();locked.tick();const ordinary=locked.app.holdStop();await flushTick();assert.equal(locked.rtcStats().tokenCalls,1);await locked.result('次の通常録音です。');await ordinary;
 assert.deepEqual(locked.sendCalls,['固定前の文です。','固定後の文です。','続く文です。','次の通常録音です。']);
 locked.app.releaseWarmMic();
@@ -1041,6 +1047,22 @@ console.log('Settings: globally available current recording selection, persisten
 
 // Inactivity is independent of the utterance commit clock. No speech at all
 // closes both streaming variants automatically, without committing empty audio.
+const rtFees=heldMock({recordMode:'continuous',holdProof:true,proofModel:'auto-jev',nativeVersion:1,speedDefaultVersion:1,testSupportsSol:true,testJev:true},true);
+await flushTick();rtFees.app.setWorkflow(true);rtFees.app.arm();
+const rtFeesStart=rtFees.app.start();rtFees.nodes.get('yes').onclick();await rtFeesStart;
+const rtText='文一です。文二です。';
+rtFees.setProof({text:rtText,model:'jev-1.16.0',route:'fast-pass',judge:'jev',judgeStatus:'passed',judgeUsage:{inputTokens:500},cost:.000021,costComplete:true,costBreakdown:{judge:.000021,proof:0,judgeComplete:true,proofComplete:true}});
+rtFees.tick();rtFees.rtEvent({type:'input_audio_buffer.committed',item_id:'fee1',previous_item_id:null});rtFees.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'fee1',transcript:rtText});await flushTick();
+assert.equal(rtFees.app.getRows().length,2);const rtRecord=rtFees.app.getRows()[0].recordingMetrics;assert.equal(rtFees.app.getRows()[1].recordingMetrics,rtRecord);assert.equal(rtRecord.reviews.length,1);assert(rtRecord.open);
+rtFees.nodes.get('liveList').children[0].children[1].onclick();assert.match(rtFees.nodes.get('liveInfoRoute').textContent,/録音単位の概算（途中集計）/);rtFees.nodes.get('closeLiveInfo').onclick();
+rtFees.nodes.get('liveCommit').onclick();rtFees.rtEvent({type:'input_audio_buffer.committed',item_id:'fee2',previous_item_id:'fee1'});
+rtFees.setProof({text:'心電図です。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeUsage:{inputTokens:500},usage:{inputTokens:1000,outputTokens:100},cost:.003021,costComplete:true,costBreakdown:{judge:.000021,proof:.003,judgeComplete:true,proofComplete:true}});
+rtFees.rtEvent({type:'conversation.item.input_audio_transcription.completed',item_id:'fee2',transcript:'心電図です。'});await flushTick();await rtFees.app.stop(false);
+assert.equal(rtRecord.audio.length,1);assert.equal(rtRecord.reviews.length,2);assert(!rtRecord.open&&!rtRecord.pending);assert(rtFees.app.getRows().every(r=>r.recordingMetrics===rtRecord));
+rtFees.nodes.get('liveList').children[2].children[1].onclick();assert.match(rtFees.nodes.get('liveInfoRoute').textContent,/Jev ¥0\.006[\s\S]*6\.2 Sol ¥0\.450[\s\S]*合計/);
+const rtExpected=(rtRecord.audio[0].cost+.003042)*150;assert(rtFees.nodes.get('liveInfoRoute').textContent.includes('合計 ¥'+rtExpected.toFixed(3)));assert(Math.abs([...rtFees.prefsStorage.costs.values()].reduce((n,x)=>n+Number(x),0)-rtExpected)<1e-10);rtFees.nodes.get('closeLiveInfo').onclick();
+console.log('Recording cost details: file, hybrid and realtime totals, Jev/Sol split, shared rows and monthly no-double-count passed.');
+
 const idleContinuous=heldMock({recordMode:'continuous',idleStop:10,nativeVersion:1,speedDefaultVersion:1},true);
 await flushTick();idleContinuous.app.setWorkflow(true);idleContinuous.app.arm();idleContinuous.silence();
 const cStart=idleContinuous.app.start();idleContinuous.nodes.get('yes').onclick();await cStart;
