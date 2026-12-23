@@ -119,6 +119,21 @@ jevResult=nouls(.99,.01);
 for(const body of [{text:'【要確認：不明】',clinical:true},{text:'35？',clinical:true},{text:natural}]){
  routed=await runRoute({...body,model:'auto-jev'},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
 }
+// Obvious restarts route directly to Sol; preserve the entire input for the
+// editor and require the prompt to retain distinct facts and ambiguous values.
+const speechRestart='当院での結果をご報告、経過をご報告いたします。';
+for(const text of [speechRestart,'えーと、今後の経過をご説明いたします。']){
+ for(const model of ['auto-jev','auto']){
+  routed=await runRoute({text,model,clinical:true},'/proof',jevEnv);
+  assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
+  assert.equal(routeCalls[0].body.input,text);assert.equal(routed.judgeStatus,'skipped');assert.equal(routed.judgeSkipReason,'speech_disfluency');
+  assert.match(routeCalls[0].body.instructions,/言い直し・途中で捨てた言いかけ/);
+  assert.match(routeCalls[0].body.instructions,/後の表現を採用/);
+  assert.match(routeCalls[0].body.instructions,/異なる所見・治療・時点・数値・薬剤・左右・否定/);
+ }
+}
+routed=await runRoute({text:'今後の経過をご報告いたします。',model:'auto-jev',clinical:true},'/proof',jevEnv);
+assert.equal(routeCalls.length,1);assert.equal(routed.route,'fast-pass');assert.match(routeCalls[0].body.questions.natural.instructions,/言い直し/);assert.match(routeCalls[0].body.questions.suspect.instructions,/言いよどみも要校閲/);
 routed=await runRoute({text:natural,model:'auto-jev',clinical:true});assert.equal(routeCalls.length,0);assert.match(routed.error,/TYPESAFE_API_KEY/);
 routed=await runRoute({text:natural,model:'auto-jev'},'/referral');assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);
 decisionsResult=yesNo(.99,.01);routed=await runRoute({text:natural,model:'auto',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/decisions$/);assert.equal(routeCalls[0].headers.Authorization,'Bearer mock');assert.equal(routed.judge,'luna');
