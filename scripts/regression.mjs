@@ -617,16 +617,16 @@ hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();
 // Cancel and short release before mic permission resolution: no upload or leaked mic.
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
 hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
-// Auto mode sends the protected recognition original and retains the proposal.
+// Auto mode sends the actual successful proofreading result even with a numeric warning.
 const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeScores:{natural:.91,suspect:.72},judgeThresholds:{minNatural:.85,maxSuspect:.60},judgeMs:82,judgeUsage:{inputTokens:500},usage:{inputTokens:1300,outputTokens:120,cachedTokens:1137,cacheWriteTokens:0,reasoningTokens:60},cost:.0015});
 await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
-assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'sent');assert.deepEqual(review.sendCalls,['駆出率35%。']);assert(review.app.state().liveArmed);
-const checkBubble=review.nodes.get('liveList').children[0].children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率35%。');assert.match(checkBubble.children[2].textContent,/校閲案：駆出率53%/);assert(!checkBubble.children[2].hidden);
+assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'sent');assert.deepEqual(review.sendCalls,['駆出率53%。']);assert(review.app.state().liveArmed);
+const checkBubble=review.nodes.get('liveList').children[0].children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率53%。');assert.match(checkBubble.children[2].textContent,/認識原文：駆出率35%/);assert(!checkBubble.children[2].hidden);
 const infoButton=review.nodes.get('liveList').children[0].children[1];
 assert(!infoButton.disabled);infoButton.onclick();assert(review.nodes.get('liveInfo').open);
 assert.equal(review.nodes.get('liveInfoRaw').textContent,'駆出率35%。');
 assert.equal(review.nodes.get('liveInfoCorrected').textContent,'駆出率53%。');
-assert.equal(review.nodes.get('liveInfoTransfer').textContent,'駆出率35%。');
+assert.equal(review.nodes.get('liveInfoTransfer').textContent,'駆出率53%。');
 assert.match(review.nodes.get('liveInfoRoute').textContent,/Jev → 6.2 Sol/);
 const treeText=n=>[n.textContent,...n.children.map(treeText)].join('\n');
 assert.equal(review.nodes.get('liveInfoTransferLabel').textContent,'PCへ送信済み');
@@ -661,6 +661,14 @@ batchHold.nodes.get('closeLiveInfo').onclick();
 batchHold.app.getRows()[0].reviewInfo.diagnostics[0].batch={...savedBatchInfo,segments:[{id:1,status:'passed',natural:.99,suspect:.01},{id:2,status:'uncertain',natural:.4,suspect:.8}],solGroups:[{from:2,to:2}]};batchHold.nodes.get('liveList').children[0].children[1].onclick();assert.match(treeText(batchHold.nodes.get('liveInfoParts')),/区間別の校閲結果は未取得/);assert.match(treeText(batchHold.nodes.get('liveInfoParts')),/区間の認識原文は未取得/);batchHold.nodes.get('closeLiveInfo').onclick();
 batchHold.app.getRows()[0].reviewInfo.diagnostics[0].batch=savedBatchInfo;batchHold.app.setProof(false);
 await batchHold.app.holdStart();batchHold.tick();const rawHoldDone=batchHold.app.holdStop();await flushTick();await batchHold.result(batchInput);await rawHoldDone;await flushTick();assert.equal(batchHold.app.getRows().length,2);assert.deepEqual(batchHold.sendCalls,[batchOutput,batchInput]);assert.equal(batchHold.proofCalls.length,1);batchHold.app.releaseWarmMic();
+// Reported failure: an invalid recognition phrase must not be shipped instead of the correct Sol output.
+const avBlock=heldMock({nativeVersion:1,speedDefaultVersion:1,proofModel:'auto-jev',testSupportsSol:true,testJev:true});await flushTick();avBlock.app.setWorkflow(true);avBlock.app.arm();avBlock.app.setProof(true);
+const badRecognition='冠前房室ブロックに対して一時的体外式ペースメーカー留置を行いました。';
+const correctReview='完全房室ブロックに対して一時的体外式ペースメーカー留置を行いました。';
+avBlock.setProof({text:correctReview,model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',batch:{judgeCalls:1,segments:[{id:1,raw:badRecognition,status:'uncertain',natural:.55,suspect:.80}],solGroups:[{from:1,to:1,corrected:correctReview}]}});
+await avBlock.app.holdStart();avBlock.tick();const avBlockDone=avBlock.app.holdStop();await flushTick();await avBlock.result(badRecognition);await avBlockDone;await flushTick();
+assert.deepEqual(avBlock.sendCalls,[correctReview]);assert.equal(avBlock.app.getRows()[0].state,'sent');assert(!avBlock.app.getRows()[0].reviewRequired);assert.equal(avBlock.nodes.get('liveList').children[0].children[0].children[0].textContent,correctReview);
+avBlock.nodes.get('liveList').children[0].children[1].onclick();assert.equal(avBlock.nodes.get('liveInfoRaw').textContent,badRecognition);assert.equal(avBlock.nodes.get('liveInfoCorrected').textContent,correctReview);assert.equal(avBlock.nodes.get('liveInfoTransfer').textContent,correctReview);avBlock.nodes.get('closeLiveInfo').onclick();avBlock.app.releaseWarmMic();
 // Auto off retains editable candidate, numeric warning and manual transmission path.
 review.nodes.get('liveAuto').onclick();assert(!review.app.state().liveArmed);
 await review.app.holdStart();review.tick();const reviewedManual=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewedManual;await flushTick();
@@ -714,20 +722,17 @@ assert.equal(cq.contexts[0].following,'胸部交約感を認める。');
 cq.gates.shift()({text:'当院救急外来【要確認：9級外来】へ。検査予定。',warning:{before:'9',after:''},uncertain:true});await flushTick();
 assert.equal(cq.rows.length,1);assert.equal(cq.rows[0].text,'当院救急外来【要確認：9級外来】へ。検査予定。');assert.equal(cq.rows[0].original,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].context,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].following,'');assert.equal(cq.sent.length,0);
 cq.gates.shift()({text:'胸部絞扼感を認める。'});await flushTick();assert.equal(cq.contexts[2].context,'');cq.gates.shift()({text:'新しい録音。'});await flushTick();assert.equal(cq.sent.length,0);
-cq=clinicalQueue();cq.ack('a',null);cq.final('a','安定狭心症を考える。');await flushTick();cq.gates.shift()({text:'不安定狭心症を考える。',meaningWarning:true});await flushTick();assert(cq.rows[0].reviewRequired&&cq.rows[0].original==='安定狭心症を考える。');assert.equal(cq.sent.length,0);
-// Explicit auto mode continues through uncertainty, but never auto-inserts
-// detected numeric/clinical changes; recognition/processing errors still halt.
+cq=clinicalQueue();cq.ack('a',null);cq.final('a','冠前房室ブロックを認めた。');await flushTick();cq.gates.shift()({text:'完全房室ブロックを認めた。'});await flushTick();assert.equal(cq.rows[0].text,'完全房室ブロックを認めた。');assert(!cq.rows[0].reviewRequired);assert.equal(cq.sent.length,1);
+// Explicit auto mode uses the successful proofreading result through
+// uncertainty and numeric warnings; recognition/processing errors still halt.
 cq=clinicalQueue(true);cq.ack('a',null);cq.ack('b','a');cq.final('a','急性心症を疑う。');cq.final('b','胸痛なし。');await flushTick();
 cq.gates.shift()({text:'急性心症【要確認：急性心症】を疑う。',uncertain:true});await flushTick();assert(cq.q.auto);assert(cq.rows[0].reviewRequired);assert.deepEqual(cq.sent,['急性心症【要確認：急性心症】を疑う。']);
 cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,2);assert(cq.rows.every(r=>r.state==='sent'));
-cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','安定狭心症を考える。');await flushTick();cq.gates.shift()({text:'不安定狭心症を考える。',meaningWarning:true});await flushTick();assert.deepEqual(cq.sent,['安定狭心症を考える。']);assert.equal(cq.rows[0].text,'不安定狭心症を考える。');assert(cq.q.auto);
+cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','冠前房室ブロックを認めた。');await flushTick();cq.gates.shift()({text:'完全房室ブロックを認めた。'});await flushTick();assert.deepEqual(cq.sent,['完全房室ブロックを認めた。']);assert(!cq.rows[0].reviewRequired);assert(cq.q.auto);
 cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','心エコー。');await flushTick();cq.gates.shift()(null);await flushTick();assert(!cq.q.auto);assert.equal(cq.sent.length,0);
 for(const [a,b] of [['入尿導心電図','12誘導心電図'],['中二移動心電図','12誘導心電図'],['十二誘導心電図','12誘導心電図']])assert.equal(numericReview(a,b),null);
 assert.equal(numericReview('入尿導心電図','12誘導心電図【要確認：入尿導心電図】'),null);assert(numericReview('LVEF 35%','LVEF 53%【要確認：LVEF 35%】'));assert(numericReview('18誘導心電図','12誘導心電図'));assert(numericReview('入尿導心電図 EF35%','12誘導心電図 EF53%'));
-const clinicalMeaningReview=new Function(client.slice(client.indexOf('function clinicalMeaningReview('),client.indexOf('async function proof('))+';return clinicalMeaningReview')();
-for(const [a,b] of [['安定狭心症','不安定狭心症'],['胸痛なし','胸痛あり'],['右肩痛','左肩痛'],['虚血性心症','虚血性心疾患']])assert(clinicalMeaningReview(a,b),a+'→'+b);
-for(const [a,b] of [['新エコー','心エコー'],['胸部交約感','胸部絞扼感'],['浮腫なし','浮腫を認めず'],['安全帽子ブロック','完全房室ブロック']])assert(!clinicalMeaningReview(a,b),a+'→'+b);
-console.log('Context-aware medical proofreading: bounded ordered context, no cross-recording context, visible flagged proposal and raw, numeric/diagnosis/polarity guards and cancellation passed.');
+console.log('Context-aware medical proofreading: ordered context, successful corrected-text transmission, visible numeric/uncertainty warnings and cancellation passed.');
 
 // Common live control remains independent of the summary proof setting.
 const shared=heldMock();await flushTick();shared.app.setWorkflow(true);

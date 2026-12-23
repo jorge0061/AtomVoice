@@ -1311,7 +1311,7 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
   if(!canSend()){disarm('自動送信を停止しました。接続と入力先を確認してください');return}
   busy=true;row.state='sending';notify();
   let ok=false;
-  try{ok=await send(row.autoText??row.text)}catch{}
+  try{ok=await send(row.text)}catch{}
   row.state=ok?'sent':'unknown';busy=false;
   if(!ok)disarm('入力結果が不明です。PCを確認してください。自動再送はしません');
   else notify();
@@ -1344,8 +1344,8 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
       if(cancelReview||closed||!canReview())return {issue:'校閲未実施'};
       if(!p?.text?.trim())return {issue:'校閲失敗'};
       const candidate=p.text.trim(),uncertain=!!p.uncertain||/【要確認|要確認[：:]/.test(candidate);
-      const issue=p.warning?'数値・単位の相違・要確認':p.meaningWarning?'医学的意味の変更・要確認':uncertain?'医学用語・内容の要確認':'';
-      return {text:candidate,issue,warning:p.warning||null,protectedChange:!!p.warning||!!p.meaningWarning,fastPass:p.fastPass===true,routeNote:p.routeNote,diagnostics:p.diagnostics};
+      const issue=p.warning?'数値・単位の相違・要確認':uncertain?'医学用語・内容の要確認':'';
+      return {text:candidate,issue,warning:p.warning||null,fastPass:p.fastPass===true,routeNote:p.routeNote,diagnostics:p.diagnostics};
      }catch{return {issue:'校閲失敗'}}
     }).then(p=>{
      if(reviewController===request)reviewController=null;checking=false;if(closed)return;
@@ -1354,10 +1354,10 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
       v.reviewRequired=true;v.warning=p.warning||null;v.original=raw;
       if(p.text){v.final=p.text;v.note=p.issue+' · 校閲案'+(p.routeNote?' · '+p.routeNote:'')}
       else v.note=p.issue+' · 原文保持';
-      // User-selected auto mode: keep non-blocking review warnings visible.
-      // A proposed change to real values or protected meaning is not inserted
-      // automatically: transmit the recognition original, retain the proposal.
-      if(sendFlagged&&p.text){v.autoText=p.protectedChange?raw:undefined;warn(v.note+'。内容を確認してください')}
+      // User-selected auto mode always transfers the successful proofreading
+      // result, with any numeric/uncertainty warning retained in the UI.
+      // Failure or missing output still disarms automatic sending.
+      if(sendFlagged&&p.text)warn(v.note+'。内容を確認してください')
       else disarm(v.note+'。内容を確認してください');
      }else {v.final=p.text;v.note=p.routeNote||(p.fastPass?'AI高速判定済':'AI校閲済')}
      drain();
@@ -1369,7 +1369,7 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
    // Use the recognition original, not an unconfirmed AI proposal, as context.
    if(v.final){previous.push((v.original||v.final).slice(-360));if(previous.length>3)previous.shift()}
    // Keep flagged multi-sentence utterances together and retain the original.
-   if(v.reviewRequired){rows.push({id:v.id+':0',text:v.final,state:auto&&sendFlagged?'queued':'unsent',note:v.note,reviewRequired:true,original:v.original,warning:v.warning,autoText:v.autoText,reviewInfo:v.reviewInfo});continue}
+   if(v.reviewRequired){rows.push({id:v.id+':0',text:v.final,state:auto&&sendFlagged?'queued':'unsent',note:v.note,reviewRequired:true,original:v.original,warning:v.warning,reviewInfo:v.reviewInfo});continue}
    const formatted=format(v.final);
    const sentences=v.whole?(formatted?[formatted]:[]):splitLiveSentences(formatted);
    for(let i=0;i<sentences.length;i++)rows.push({id:v.id+':'+i,text:sentences[i],state:auto?'queued':'unsent',note:v.note||'',reviewInfo:v.reviewInfo||{raw:v.final,corrected:null,diagnostics:[]}});
@@ -1434,7 +1434,7 @@ async function replayLive(row){
  }
  liveReplay=true;row.state='sending';update();
  let ok=false;try{ok=await sendTransfer(row.text,true,{clear:false})}catch{}
- row.state=ok?'sent':'unknown';if(ok)delete row.autoText;liveReplay=false;
+ row.state=ok?'sent':'unknown';liveReplay=false;
  if(!ok)liveStopAuto('入力結果が不明です。PCを確認してください。自動再送はしません');
  update();
 }
@@ -1504,7 +1504,7 @@ function showLiveInfo(row){
  $('liveInfoCorrected').textContent=info.corrected??(row.state==='failed'?'認識未確定':info.issue?'校閲結果なし':'AI校閲なし');
  const sent=row.state==='sent',unknown=row.state==='unknown'||row.state==='unverified';
  $('liveInfoTransferLabel').textContent=sent?'PCへ送信済み':unknown?'送信結果・順序未確認':'送信状態';
- $('liveInfoTransfer').textContent=sent?(row.autoText??row.text):unknown?'結果はPCで確認してください。\n'+(row.autoText??row.text):(row.state==='moved'?'テキストへ移動済み：':row.state==='sending'?'送信処理中：':row.state==='queued'?'送信待ち：':'未送信・入力候補：')+'\n'+row.text;
+ $('liveInfoTransfer').textContent=sent?row.text:unknown?'結果はPCで確認してください。\n'+row.text:(row.state==='moved'?'テキストへ移動済み：':row.state==='sending'?'送信処理中：':row.state==='queued'?'送信待ち：':'未送信・入力候補：')+'\n'+row.text;
  renderLiveInfoParts(info);
  const lines=(info.diagnostics||[]).map((d,i,a)=>{
   const name=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
@@ -1543,13 +1543,12 @@ function renderLive(){
   let wrapper=existing.get(row.id);
   if(!wrapper){wrapper=document.createElement('div');wrapper.className='live-row';wrapper.dataset.key=row.id;const node=document.createElement('button');node.type='button';node.className='live-bubble';const body=document.createElement('span'),state=document.createElement('small'),original=document.createElement('small');original.className='live-original';node.append(body,state,original);node.onclick=()=>void replayLive(row);const info=document.createElement('button');info.type='button';info.className='live-info';info.textContent='ⓘ';info.setAttribute('aria-label','認識・校閲の詳細');info.title='認識・校閲の詳細';info.onclick=()=>showLiveInfo(row);wrapper.append(node,info);list.appendChild(wrapper)}
   const node=wrapper.children[0];
-  const sentOriginal=row.state==='sent'&&typeof row.autoText==='string'&&row.autoText!==row.text;
-  const shownText=sentOriginal?row.autoText:row.text;
+  const shownText=row.text;
   node.children[0].textContent=shownText;
-  const note=(sentOriginal?'認識原文を送信 · ':'')+(row.note||'');
+  const note=row.note||'';
   const detail=(labels[row.state]||row.state)+(note?' · '+note:'');
   node.children[1].textContent=row.state==='sent'?((row.reviewRequired||/^(Luna|Jev|6\.2 Sol)/.test(note))?'✓ · '+note:'✓'):row.state==='sending'||row.state==='queued'?'…':detail;
-  const original=sentOriginal?'校閲案：'+row.text:row.reviewRequired&&row.original&&row.original!==row.text?'認識原文：'+row.original:'';
+  const original=row.reviewRequired&&row.original&&row.original!==row.text?'認識原文：'+row.original:'';
   node.children[2].textContent=original;node.children[2].hidden=!original;
   node.setAttribute('aria-label',shownText+'。'+detail+(original?'。'+original:''));node.title=detail;
   node.dataset.review=String(!!row.reviewRequired);node.dataset.state=row.state;node.disabled=!historyReady(row);existing.delete(row.id)
@@ -1754,12 +1753,6 @@ function numericReview(raw,text){
  if(unitMismatch||(!numericMismatch&&JSON.stringify(ua)!==JSON.stringify(ub)))return {before:a.join('、')+(ua.length?' ／ '+ua.map(x=>x.value+' '+x.unit).join('、'):''),after:b.join('、')+(ub.length?' ／ '+ub.map(x=>x.value+' '+x.unit).join('、'):'')};
  return {before:a.join('、'),after:b.join('、')}
 }
-// Additional conservative check for a bounded set of high-impact terms. It is
-// deliberately a warning, not a correction or a comprehensive clinical validator.
-function clinicalMeaningReview(raw,text){
- const extract=s=>String(s).replace(/安全帽子ブロック/g,'完全房室ブロック').match(/不安定狭心症|安定狭心症|異型狭心症|冠攣縮性狭心症|狭心症|虚血性心疾患|虚血性心症|急性心筋梗塞|心筋梗塞|急性冠症候群|急性心不全|心不全|肺塞栓症|大動脈解離|心房細動|心室細動|心室頻拍|心房頻拍|完全房室ブロック|房室ブロック|心停止|脳梗塞|敗血症|認めない|認めず|否定的|陰性|陽性|なし|左|右|両側/g)?.map(term=>['認めない','認めず','なし'].includes(term)?'否定':term)||[];
- return JSON.stringify(extract(raw))!==JSON.stringify(extract(String(text||'').replace(/【要確認[：:][^】]*】/g,'')));
-}
 async function proof(s,context='',clinical=false,signal,following='',whole=false){
  const t=performance.now(),d=await api('/proof',{text:s,model:settings.proofModel,...(context?{context}:{}),...(clinical?{clinical:true,...(following?{following}:{}),...(whole&&settings.proofModel==='auto-jev'?{hold:true}:{})}:{})},signal);
  addCost(d.cost||0);
@@ -1769,7 +1762,7 @@ async function proof(s,context='',clinical=false,signal,following='',whole=false
  const routeNote=d.batch?(fastPass?'Jev 全文通過':d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':d.judgeStatus==='unavailable'?'Jev 判定失敗 → 6.2 Sol 校閲':'Jev 一括判定 → 6.2 Sol 部分校閲'):judgeName?(fastPass?judgeName+' 高速判定済':routed?(d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':judgeName+(d.judgeStatus==='unavailable'?' 判定失敗'+(judgeName==='Jev'?'（'+jevFailureLabel(d.judgeFailure,d.judgeHttpStatus)+'）':'')+' → ':' → ')+'6.2 Sol 校閲済'):''):'';
  $('latency').textContent=(routeNote||proofModelLabel(d.model)+(fastPass?' 高速判定':' 校閲'))+' '+((performance.now()-t)/1000).toFixed(2)+'秒'+(judgeName&&d.judgeStatus!=='skipped'&&Number.isFinite(d.judgeMs)?'（判定 '+(d.judgeMs/1000).toFixed(2)+'秒）':'');
  const diagnostics=[{raw:s,corrected:d.text,model:d.model,route:d.route,routeNote,judge:d.judge,judgeStatus:d.judgeStatus,judgeScores:d.judgeScores,judgeThresholds:d.judgeThresholds,judgeMs:d.judgeMs,judgeFailure:d.judgeFailure,judgeHttpStatus:d.judgeHttpStatus,judgeSkipReason:d.judgeSkipReason,judgeUsage:d.judgeUsage,batch:d.batch,usage:d.usage,cost:Number.isFinite(d.cost)?d.cost:undefined,costComplete:d.costComplete,elapsedMs:Math.max(0,performance.now()-t)}];
- return {text:d.text,warning,fastPass,routeNote,diagnostics,...(clinical?{uncertain:/【要確認|要確認[：:]/.test(d.text),meaningWarning:clinicalMeaningReview(s,d.text)}:{})}
+ return {text:d.text,warning,fastPass,routeNote,diagnostics,...(clinical?{uncertain:/【要確認|要確認[：:]/.test(d.text)}:{})}
 }
 async function proofDocument(raw,clinical=false,signal,prior='',following='',whole=false){
  if(signal?.aborted)throw Error('校閲を中止しました');
@@ -1780,17 +1773,17 @@ async function proofDocument(raw,clinical=false,signal,prior='',following='',who
   if(!b)throw Error('600字を超える未区切りの文章には句読点または改行を追加してください。');
   blocks.push(b.raw);remaining=remaining.slice(b.raw.length)
  }
- let text='',context=clinical?prior.slice(-360):'',warnings=[],diagnostics=[],uncertain=false,meaningWarning=false,fastPass=true;
+ let text='',context=clinical?prior.slice(-360):'',warnings=[],diagnostics=[],uncertain=false,fastPass=true;
  const contextLimit=clinical?360:180;
  for(let i=0;i<blocks.length;i++){const block=blocks[i];
   if(signal?.aborted||(clinical&&document.hidden))throw Error('追加の校閲を停止しました');
   if(!block.trim()){text+=block;context=(context+block).slice(-contextLimit);continue}
-  const p=await proof(block,context,clinical,signal,clinical?(blocks[i+1]||following).slice(0,180):'',whole);if(p.diagnostics)diagnostics.push(...p.diagnostics);if(p.warning)warnings.push(p.warning);uncertain||=!!p.uncertain;meaningWarning||=!!p.meaningWarning;fastPass&&=p.fastPass===true;
+  const p=await proof(block,context,clinical,signal,clinical?(blocks[i+1]||following).slice(0,180):'',whole);if(p.diagnostics)diagnostics.push(...p.diagnostics);if(p.warning)warnings.push(p.warning);uncertain||=!!p.uncertain;fastPass&&=p.fastPass===true;
   const leading=block.match(/^\s*/)[0],trailing=block.match(/\s*$/)[0];
-  const corrected=leading+p.text.trim()+trailing;text+=corrected;context=(context+(clinical?'\n':'')+(p.warning||p.uncertain||p.meaningWarning?block:corrected)).slice(-contextLimit);
+  const corrected=leading+p.text.trim()+trailing;text+=corrected;context=(context+(clinical?'\n':'')+(p.warning||p.uncertain?block:corrected)).slice(-contextLimit);
  }
  const warning=numericReview(raw,text)||(warnings.length?{before:warnings.map(w=>w.before).join('、'),after:warnings.map(w=>w.after).join('、')}:null);
- return {text,warning,fastPass,diagnostics,...(clinical?{uncertain,meaningWarning}:{})}
+ return {text,warning,fastPass,diagnostics,...(clinical?{uncertain}:{})}
 }
 $('proof').onclick=async()=>{
  if($('proof').disabled||!enabled||!field.value.trim())return;
