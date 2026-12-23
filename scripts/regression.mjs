@@ -26,7 +26,7 @@ assert.equal((await worker.fetch(req('/proof',{text:'胸水中流 35%'}),env)).s
 const upgraded=await (await worker.fetch(req('/proof',{text:'胸水中流 35%',model:'gpt-5.4'}),env)).json();assert.equal(upstream.b.model,'gpt-5.4');assert.equal(upstream.b.reasoning.effort,'none');assert.match(upstream.b.instructions,/再燃なし.*再狭窄なし/);assert.match(upstream.b.instructions,/自然な医学用語.*原文のまま固定/);assert.match(upstream.b.instructions,/体言止め/);assert.equal(upstream.b.input,'胸水中流 35%');assert.equal(upgraded.cost,.0004);assert.equal(upgraded.model,'gpt-5.4');
 // New Sol and opt-in automatic routing contracts, with synthetic text only.
 const savedFetch=globalThis.fetch;
-let routeCalls=[],decisionsResult,decisionsError=false,jevResult,jevError=0,jevModel='jev-1.16.0';
+let routeCalls=[],decisionsResult,decisionsError=false,jevResult,jevError=0,jevModel='jev-1.16.0',simulatedUsage={input_tokens:100,output_tokens:10};
 const natural='平素より大変お世話になっております。';
 globalThis.fetch=async(url,options)=>{
  const body=JSON.parse(options.body);routeCalls.push({url,body,headers:options.headers,redirect:options.redirect});
@@ -38,13 +38,33 @@ globalThis.fetch=async(url,options)=>{
   if(decisionsError)return new Response('',{status:503});
   return Response.json({model:'gpt-6-luna',answers:decisionsResult,usage:{input_tokens:100,output_tokens:0}})
  }
- return Response.json({status:'completed',output:[{type:'reasoning'},{content:[{type:'output_text',text:'完全房室ブロック【要確認：安全防湿ブロック】'}]}],usage:{input_tokens:100,output_tokens:10}})
+ return Response.json({status:'completed',output:[{type:'reasoning'},{content:[{type:'output_text',text:'完全房室ブロック【要確認：安全防湿ブロック】'}]}],usage:simulatedUsage})
 };
 const runRoute=async(body,path='/proof',extra={})=>{routeCalls=[];return await(await worker.fetch(req(path,body),{...env,...extra})).json()};
 const yesNo=(natural,suspect)=>[{type:'predicate',name:'natural',probability:natural},{type:'predicate',name:'suspect',probability:suspect}];
 decisionsResult=yesNo(.99,.01);
 let routed=await runRoute({text:natural,model:'gpt-6.2-sol',clinical:true});
 assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');assert.equal(routeCalls[0].body.reasoning.effort,'low');assert.equal(routeCalls[0].body.store,false);assert.equal(routed.cost,.0003);
+const fixedPrefix=routeCalls[0].body.input[0];
+assert.equal(fixedPrefix.role,'developer');assert.equal(fixedPrefix.content[0].text.length,1354);
+assert.deepEqual(fixedPrefix.content[0].prompt_cache_breakpoint,{mode:'explicit'});
+assert.deepEqual(routeCalls[0].body.prompt_cache_options,{mode:'explicit',ttl:'30m'});
+assert(!Object.hasOwn(routeCalls[0].body,'instructions'));
+assert.deepEqual(routeCalls[0].body.input[1],{role:'user',content:[{type:'input_text',text:natural}]});
+const voiceRequest={text:'架空の心電図所見',context:'架空の直前発話',following:'架空の直後発話',model:'gpt-6.2-sol',clinical:true};
+simulatedUsage={input_tokens:1300,input_tokens_details:{cached_tokens:0,cache_write_tokens:1137},output_tokens:100,output_tokens_details:{reasoning_tokens:70}};
+routed=await runRoute(voiceRequest);
+assert.deepEqual(routeCalls[0].body.input[0],fixedPrefix);
+assert.deepEqual(JSON.parse(routeCalls[0].body.input[1].content[0].text),{reference:voiceRequest.context,following:voiceRequest.following,target:voiceRequest.text});
+assert(!routeCalls[0].body.input[1].content[0].prompt_cache_breakpoint);
+assert.deepEqual(routed.usage,{inputTokens:1300,outputTokens:100,cachedTokens:0,cacheWriteTokens:1137,reasoningTokens:70});
+assert(Math.abs(routed.cost-(163*2+1137*2.5+100*10)/1e6)<1e-12);
+simulatedUsage={input_tokens:1300,input_tokens_details:{cached_tokens:1137,cache_write_tokens:0},output_tokens:100};
+routed=await runRoute(voiceRequest);assert(Math.abs(routed.cost-(163*2+1137*.1+100*10)/1e6)<1e-12);
+simulatedUsage={input_tokens:1300,input_tokens_details:{cached_tokens:1400,cache_write_tokens:1137},output_tokens:100};
+routed=await runRoute(voiceRequest);assert.equal(routed.usage.cachedTokens,undefined);assert.equal(routed.usage.cacheWriteTokens,undefined);assert(Math.abs(routed.cost-(1300*2+100*10)/1e6)<1e-12);
+simulatedUsage={input_tokens:100,output_tokens:10};
+
 routed=await runRoute({text:natural,model:'auto',clinical:true,context:'直前の発話'});
 assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/decisions$/);assert.equal(routeCalls[0].body.model,'gpt-6-luna');assert.deepEqual(JSON.parse(routeCalls[0].body.input),{target:natural,reference:'直前の発話',following:''});assert.equal(routeCalls[0].body.prompt_cache_options.mode,'explicit');assert.equal(routed.text,natural);assert.equal(routed.model,'gpt-6-luna');assert.equal(routed.route,'fast-pass');assert.equal(routed.cost,.00001);
 for(const answers of [yesNo(.6,.3),yesNo(.99,.03),yesNo(.97,.01),[{name:'natural',type:'refusal'}],yesNo(1.1,0),[]]){
@@ -126,10 +146,10 @@ for(const text of [speechRestart,'えーと、今後の経過をご説明いた�
  for(const model of ['auto-jev','auto']){
   routed=await runRoute({text,model,clinical:true},'/proof',jevEnv);
   assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
-  assert.equal(routeCalls[0].body.input,text);assert.equal(routed.judgeStatus,'skipped');assert.equal(routed.judgeSkipReason,'speech_disfluency');
-  assert.match(routeCalls[0].body.instructions,/言い直し・途中で捨てた言いかけ/);
-  assert.match(routeCalls[0].body.instructions,/後の表現を採用/);
-  assert.match(routeCalls[0].body.instructions,/異なる所見・治療・時点・数値・薬剤・左右・否定/);
+  assert.equal(routeCalls[0].body.input[1].content[0].text,text);assert.equal(routed.judgeStatus,'skipped');assert.equal(routed.judgeSkipReason,'speech_disfluency');
+  assert.match(routeCalls[0].body.input[0].content[0].text,/言いかけ.*言い直し/);
+  assert.match(routeCalls[0].body.input[0].content[0].text,/後の表現を採用/);
+  assert.match(routeCalls[0].body.input[0].content[0].text,/異なる事実を重複扱いして削除しない/);
  }
 }
 routed=await runRoute({text:'今後の経過をご報告いたします。',model:'auto-jev',clinical:true},'/proof',jevEnv);
@@ -557,7 +577,7 @@ hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
 hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
 // Auto mode sends the protected recognition original and retains the proposal.
-const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeScores:{natural:.91,suspect:.72},judgeThresholds:{minNatural:.85,maxSuspect:.60},judgeMs:82,cost:0});
+const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeScores:{natural:.91,suspect:.72},judgeThresholds:{minNatural:.85,maxSuspect:.60},judgeMs:82,judgeUsage:{inputTokens:500},usage:{inputTokens:1300,outputTokens:120,cachedTokens:1137,cacheWriteTokens:0,reasoningTokens:60},cost:.0015});
 await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
 assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'sent');assert.deepEqual(review.sendCalls,['駆出率35%。']);assert(review.app.state().liveArmed);
 const checkBubble=review.nodes.get('liveList').children[0].children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率35%。');assert.match(checkBubble.children[2].textContent,/校閲案：駆出率53%/);assert(!checkBubble.children[2].hidden);
@@ -570,6 +590,13 @@ assert.match(review.nodes.get('liveInfoRoute').textContent,/Jev → 6.2 Sol/);
 assert.match(review.nodes.get('liveInfoRoute').textContent,/自然さ 0\.91（基準 0\.85 以上）/);
 assert.match(review.nodes.get('liveInfoRoute').textContent,/誤認識疑い 0\.72（基準 0\.6 以下）/);
 assert.match(review.nodes.get('liveInfoRoute').textContent,/閾値を満たさず/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/Jev 入力 500 tokens/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/6.2 Sol 入力 1,300 tokens \/ 出力 120/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/キャッシュ再利用 1,137 tokens（入力の 87%）/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/キャッシュ書き込み 0 tokens/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/うち推論 60 tokens/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/概算費用 ¥0.225/);
+
 assert.equal(review.sendCalls.length,1);assert.equal(review.proofCalls.length,1);assert(!review.nodes.get('ask').open);
 review.nodes.get('closeLiveInfo').onclick();assert(!review.nodes.get('liveInfo').open);assert.equal(review.nodes.get('liveInfoRaw').textContent,'');
 checkBubble.onclick();assert(review.nodes.get('ask').open);review.nodes.get('no').onclick();await flushTick();assert.equal(review.sendCalls.length,1);assert.equal(review.app.getRows()[0].state,'sent');
