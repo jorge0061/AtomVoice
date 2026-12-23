@@ -1004,64 +1004,63 @@ function devApp({chosen,permitted,store=devStore,userAgent='',maxTouchPoints=0}=
  let candidate=chosen,cacheLookups=0;
  const bluetooth={async requestDevice(o){options.push(o);if(!candidate)throw new DOMException('cancel','NotFoundError');return candidate}};
  if(permitted)bluetooth.getDevices=async()=>{cacheLookups++;return permitted};
- const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{},userAgent,maxTouchPoints},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
+ const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,releaseDevice,readDeviceIdentity,recordForDevice,recent:()=>recentDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{},userAgent,maxTouchPoints},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
  return {...a,nodes,options,cacheLookups:()=>cacheLookups,select(d){candidate=d}}
 }
 const atomA=testAtom('browser-A','AV123456','AAAAAA123456'),atomB=testAtom('browser-B','AV123456','BBBBBB123456'),atomC=testAtom('browser-C','AtomC124',null);
+const serviceFilter=[{services:[uuidBase+'0']}];
 let da=devApp({chosen:atomA});
-da.nodes.get('ble').onclick();await da.chooseDevice();assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.nodes.get('bleLabel').textContent,'AV123456');assert(da.ready());
+assert(!da.nodes.get('firstBleHelp').hidden);assert.equal(da.options.length,0);
+await da.nodes.get('ble').onclick();assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.nodes.get('bleLabel').textContent,'AV123456');assert(da.ready());assert(!da.nodes.get('devices').open);
+assert.equal(da.options.length,1);assert.deepEqual(da.options[0].filters,serviceFilter);assert(da.nodes.get('firstBleHelp').hidden);
 // In-page guide must not replace the document or disconnect the device.
 assert(!html.match(/<a[^>]+href="setup\.html"/));
 da.nodes.get('apiGuide').hidden=true;da.nodes.get('apiGuideToggle').onclick();assert(!da.nodes.get('apiGuide').hidden);assert.equal(da.nodes.get('guideOrigin').value,'https://atom.test');
 da.nodes.get('guideGenerate').onclick();assert.match(da.nodes.get('guideCode').value,/^[A-Za-z0-9_-]{32}$/);assert(atomA.gatt.connected);assert.equal(da.connected().uid,'AAAAAA123456');
 da.nodes.get('apiGuideToggle').onclick();assert(da.nodes.get('apiGuide').hidden);assert(da.ready());
-da.nodes.get('ble').onclick();da.select(atomB);await da.chooseDevice();assert.equal(da.connected().uid,'BBBBBB123456');assert(!atomA.gatt.connected);assert.deepEqual(da.registered().map(r=>r.uid),['BBBBBB123456','AAAAAA123456']);
-da.releaseDevice();
-da=devApp({chosen:atomA});const oldB=da.registered()[0];const count=atomA.writes.length;
-await da.chooseDevice(oldB);assert.equal(da.connected(),null);assert.equal(atomA.writes.length,count);assert(!atomA.gatt.connected);assert.match(da.nodes.get('deviceStatus').textContent,/個体ID/);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0'],name:'AV123456'}]);
-da.select(atomB);await da.chooseDevice(oldB);assert.equal(da.connected().uid,oldB.uid);assert(da.ready());
-da.select(null);await da.chooseDevice();assert.equal(da.connected().uid,oldB.uid);assert(atomB.gatt.connected); // chooser cancellation retains connection
-da.releaseDevice();
-da=devApp({permitted:[atomA,atomB]});await da.refreshKnownDevices();await da.chooseDevice(da.registered().find(r=>r.uid==='AAAAAA123456'));assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.options.length,0);
-da.releaseDevice();const stale=testAtom('browser-A','AV123456','AAAAAA123456');stale.gatt.connect=async()=>{throw new DOMException('stale','NetworkError')};
-da=devApp({chosen:atomA,permitted:[stale]});await da.refreshKnownDevices();const oldA=da.registered().find(r=>r.uid==='AAAAAA123456');await da.chooseDevice(oldA);assert.equal(da.connected(),null);assert.match(da.nodes.get('deviceStatus').textContent,/再取得/);assert.equal(da.options.length,0);
-await da.refreshKnownDevices();await da.chooseDevice(oldA);assert.equal(da.options.length,1);assert.equal(da.connected().uid,'AAAAAA123456');assert(da.ready());
-da.releaseDevice();da.select(atomC);await da.chooseDevice();assert.equal(da.connected().uid,null);
-assert.match(da.nodes.get('msg').textContent,/個体ID/);
-da.releaseDevice();da=devApp({chosen:atomB});const legacy=da.registered()[0],writes=atomB.writes.length;await da.chooseDevice(legacy);assert.equal(da.connected(),null);assert.equal(atomB.writes.length,writes);
+// Re-selecting current target must retain the existing link and issue no writes.
+const currentWrites=atomA.writes.length;await da.nodes.get('ble').onclick();assert(atomA.gatt.connected);assert.equal(atomA.writes.length,currentWrites);
+da.select(atomB);await da.nodes.get('ble').onclick();assert.equal(da.connected().uid,'BBBBBB123456');assert(!atomA.gatt.connected);assert.deepEqual(da.recent().map(r=>r.uid),['BBBBBB123456','AAAAAA123456']);
+// Cancelling native chooser during a switch retains the current connection.
+da.select(null);await da.nodes.get('ble').onclick();assert.equal(da.connected().uid,'BBBBBB123456');assert(atomB.gatt.connected);assert.match(da.nodes.get('bleNotice').textContent,/変更していません/);da.releaseDevice();
+// Multiple recent devices: native chooser is the only selection UI.
+da=devApp({chosen:atomA,permitted:[atomB],userAgent:'iPhone Bluefy'});assert.equal(da.cacheLookups(),0);await da.nodes.get('ble').onclick();assert.equal(da.connected().uid,'AAAAAA123456');assert(!da.nodes.get('devices').open);assert.equal(da.options.length,1);assert.deepEqual(da.options[0].filters,serviceFilter);assert.equal(da.cacheLookups(),0);da.releaseDevice();
+// A known browser ID returning a different physical identity is rejected
+// before configuration or HID writes, even when the visible short names match.
+const swapped=testAtom('browser-A','AV123456','BBBBBB123456');
+da=devApp({chosen:swapped});await da.nodes.get('ble').onclick();assert.equal(da.connected(),null);assert.equal(swapped.writes.length,0);assert(!swapped.gatt.connected);assert.match(da.nodes.get('bleNotice').textContent,/識別情報.*送信を停止/);
+assert(!da.nodes.get('devices').open);
+// A changed visible unique name must not be silently accepted.
+const mislabeled=testAtom('browser-X','AV123456','CCCCCC987654');
+da.select(mislabeled);await da.chooseDevice();assert.equal(da.connected(),null);assert.equal(mislabeled.writes.length,0);assert.match(da.nodes.get('bleNotice').textContent,/名前と本体の識別情報/);
+// A newly assigned browser ID for the same physical target is fine, if the
+// explicit selection and authenticated identity agree.
+const renewed=testAtom('browser-new-A','AV123456','AAAAAA123456');da.select(renewed);await da.chooseDevice();assert.equal(da.connected().uid,'AAAAAA123456');assert.equal(da.recent().filter(r=>r.uid==='AAAAAA123456').length,1);assert.equal(da.recent()[0].id,'browser-new-A');da.releaseDevice();
+// OS permission can outlive local history; no local registration gate.
+// Recent history does not open a second chooser or create a new OS bond.
+const emptyData=new Map(),emptyStore={getItem:k=>emptyData.get(k)||null,setItem:(k,v)=>emptyData.set(k,v),removeItem:k=>emptyData.delete(k)};
+const bonded=testAtom('browser-bonded','AV00A001','AAAAAA00A001');
+const fresh=devApp({chosen:bonded,permitted:[bonded],store:emptyStore,userAgent:'iPhone'});
+await fresh.nodes.get('ble').onclick();assert.equal(fresh.connected().uid,'AAAAAA00A001');assert.equal(fresh.options.length,1);assert(!fresh.nodes.get('devices').open);assert.equal(fresh.recent().length,1);fresh.releaseDevice();
+// A firmware/authentication/network failure only shows actionable help;
+// it must not grant a record or leave writing available.
+const failingAtom=testAtom('browser-fail','AV00B002','BBBBBB00B002');failingAtom.gatt.connect=async()=>{throw new DOMException('blocked','NetworkError')};
+fresh.select(failingAtom);await fresh.nodes.get('ble').onclick();assert.equal(fresh.connected(),null);assert(!fresh.ready());assert.equal(fresh.recent().length,1);assert.match(fresh.nodes.get('bleNotice').textContent,/初回またはペアリング解除後.*3秒長押し/);assert(!fresh.nodes.get('devices').open);
+fresh.select(null);await fresh.nodes.get('ble').onclick();assert.match(fresh.nodes.get('bleNotice').textContent,/Atomを選択してください/);
+// Settings opens a status/help/history panel without a second device list
+// for selection. History rows are plain text, not connection buttons.
+fresh.nodes.get('manageDevices').onclick();assert(fresh.nodes.get('devices').open);assert(!fresh.nodes.get('recentDeviceDetails').hidden);assert(!fresh.nodes.get('recentDeviceDetails').open);assert.equal(fresh.nodes.get('currentDevice').textContent,'未接続');assert.equal(fresh.nodes.get('deviceList').children.length,1);
+assert(fresh.nodes.get('deviceList').children.every(row=>row.children.every(child=>!child.onclick)));
+fresh.nodes.get('clearDeviceHistory').onclick();assert.equal(fresh.recent().length,0);assert.match(fresh.nodes.get('deviceStatus').textContent,/ペアリングは解除されていません/);
+fresh.select(bonded);await fresh.nodes.get('selectDevice').onclick();assert.equal(fresh.connected().uid,'AAAAAA00A001');assert(!fresh.nodes.get('devices').open);fresh.releaseDevice();
+assert(!JSON.stringify([...emptyData]).includes('PIN'));
+// Legacy devices stay usable and OTA ATT caching still checks the real UID.
+da.select(atomC);await da.chooseDevice();assert.equal(da.connected().uid,null);assert.match(da.nodes.get('msg').textContent,/個体ID/);da.releaseDevice();
 assert.throws(()=>da.readDeviceIdentity('DEV|AAAAAA123456|AV000000'));
-const cachedNew=testAtom('browser-cached','AtomC124','CCCCCC789ABC',true);da.select(cachedNew);await da.chooseDevice();assert.equal(da.connected().uid,'CCCCCC789ABC');assert.equal(da.nodes.get('bleLabel').textContent,'AV789ABC');assert(cachedNew.writes.includes('CFG|DEVICE'));
-da.releaseDevice();const renamed=testAtom('browser-renamed','AtomC124','CCCCCC789ABC',true);da=devApp();const renamedRecord=da.registered()[0];await da.chooseDevice(renamedRecord);assert.match(da.nodes.get('deviceStatus').textContent,/名称で絞らず/);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0'],name:'AV789ABC'}]);
-da.select(renamed);await da.chooseDevice(renamedRecord);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0']}]);assert.equal(da.connected().uid,'CCCCCC789ABC');assert(da.ready());
+const cachedNew=testAtom('browser-cached','AtomC124','CCCCCC789ABC',true);da.select(cachedNew);await da.chooseDevice();assert.equal(da.connected().uid,'CCCCCC789ABC');assert.equal(da.nodes.get('bleLabel').textContent,'AV789ABC');assert(cachedNew.writes.includes('CFG|DEVICE'));da.releaseDevice();
+const renamed=testAtom('browser-renamed','AtomC124','CCCCCC789ABC',true);da=devApp({chosen:renamed});await da.chooseDevice();assert.deepEqual(da.options.at(-1).filters,serviceFilter);assert.equal(da.connected().uid,'CCCCCC789ABC');assert(da.ready());da.releaseDevice();
 assert(!JSON.stringify([...devData]).includes('PIN'));
-console.log('Multi-Atom: full-ID validation before writes, name collision, persistent most-recent order, cancellation, getDevices/fallback, legacy behavior and mismatch rejection passed.');
-
-// Connection shortcuts: only a single registered target may bypass the manager.
-// On iOS / Bluefy, skip unverified cached permission objects after page load and
-// open the native chooser during the tap; the physical ID still gates writes.
-const quickData=new Map(),quickStore={getItem:k=>quickData.get(k)||null,setItem:(k,v)=>quickData.set(k,v),removeItem:k=>quickData.delete(k)};
-const quickA=testAtom('quick-A','AV00A001','AAAAAA00A001'),quickB=testAtom('quick-B','AV00B002','BBBBBB00B002');
-const quickStale=testAtom('quick-A','AV00A001','AAAAAA00A001');quickStale.gatt.connect=async()=>{throw new DOMException('stale','NetworkError')};
-const fresh=devApp({chosen:quickA,store:quickStore});fresh.nodes.get('ble').onclick();assert(fresh.nodes.get('devices').open);assert(fresh.nodes.get('pairingHelp').open);
-await fresh.chooseDevice();
-assert.equal(fresh.connected().uid,'AAAAAA00A001');fresh.releaseDevice();
-const ios=devApp({chosen:quickA,permitted:[quickStale],store:quickStore,userAgent:'iPhone Bluefy'});await ios.refreshKnownDevices();
-assert.equal(ios.cacheLookups(),0);
-await ios.nodes.get('ble').onclick();assert(!ios.nodes.get('devices').open);assert.equal(ios.options.length,1);assert.deepEqual(ios.options[0].filters,[{services:[uuidBase+'0'],name:'AV00A001'}]);assert.equal(ios.connected().uid,'AAAAAA00A001');assert(ios.ready());assert.equal(ios.nodes.get('bleNotice').textContent,'');
-ios.releaseDevice();await ios.nodes.get('ble').onclick();assert.equal(ios.connected().uid,'AAAAAA00A001');assert.equal(ios.options.length,1); // same-page verified cache
-ios.releaseDevice();
-const wrong=devApp({chosen:quickB,store:quickStore,userAgent:'iPhone'});const wrongWrites=quickB.writes.length;
-await wrong.nodes.get('ble').onclick();assert.equal(wrong.connected(),null);assert(!wrong.nodes.get('devices').open);assert.equal(quickB.writes.length,wrongWrites);assert.match(wrong.nodes.get('bleNotice').textContent,/個体ID/);
-wrong.select(null);await wrong.nodes.get('ble').onclick();assert(!wrong.nodes.get('devices').open);assert.match(wrong.nodes.get('bleNotice').textContent,/右上のBluetoothボタン/);
-wrong.nodes.get('manageDevices').onclick();assert(wrong.nodes.get('devices').open);assert(!wrong.nodes.get('pairingHelp').open);assert.equal(wrong.nodes.get('bleNotice').textContent,'');wrong.select(quickB);await wrong.chooseDevice();assert.equal(wrong.registered().length,2);wrong.releaseDevice();
-const multi=devApp({chosen:quickB,store:quickStore,userAgent:'iPhone'});multi.nodes.get('ble').onclick();assert(multi.nodes.get('devices').open);assert.equal(multi.options.length,0);assert.equal(multi.connected(),null);
-await multi.chooseDevice(multi.registered()[0]);assert.equal(multi.connected().uid,'BBBBBB00B002');assert.equal(multi.options.length,1);multi.releaseDevice();
-const quickDesktopData=new Map(),quickDesktopStore={getItem:k=>quickDesktopData.get(k)||null,setItem:(k,v)=>quickDesktopData.set(k,v)};
-quickDesktopStore.setItem('atom-device-registry-v1',JSON.stringify(fresh.registered()));
-const desktop=devApp({permitted:[quickA],store:quickDesktopStore});await desktop.refreshKnownDevices();await desktop.nodes.get('ble').onclick();assert(!desktop.nodes.get('devices').open);assert.equal(desktop.options.length,0);assert.equal(desktop.connected().uid,'AAAAAA00A001');desktop.releaseDevice();
-const staleDirect=devApp({chosen:quickA,permitted:[quickStale],store:quickDesktopStore});await staleDirect.refreshKnownDevices();await staleDirect.nodes.get('ble').onclick();assert(!staleDirect.nodes.get('devices').open);assert.match(staleDirect.nodes.get('bleNotice').textContent,/右上のBluetoothボタン/);assert.equal(staleDirect.options.length,0);await staleDirect.nodes.get('ble').onclick();assert.equal(staleDirect.options.length,1);assert.equal(staleDirect.connected().uid,'AAAAAA00A001');staleDirect.releaseDevice();
-console.log('Bluetooth quick connect: first registration, one-device direct path, iOS fresh chooser, verified same-page cache, wrong identity refusal, stale/cancel retry, settings manager, desktop cache, and explicit multi-device selection passed.');
-
+console.log('Native Bluetooth picker: one explicit selection, no registration gate or stale cache, history-only management, same-link retention, cancel, fresh ID, full-ID and display-name protection, first-use help, legacy and OTA cached identity passed.');
 
 
 // Both old and updated hardware remain connectable without any retired IME
