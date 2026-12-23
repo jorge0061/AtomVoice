@@ -996,16 +996,16 @@ function testAtom(id,name,uid,cacheOld=false,build=1003){
  d.gatt={connected:false,async connect(){this.connected=true;return {async getPrimaryService(u){assert.equal(u,uuidBase+'0');return {async getCharacteristic(n){const c=chr[n.slice(-1)];if(!c)throw new DOMException('missing','NotFoundError');return c}}}}},disconnect(){this.connected=false;listeners.get('gattserverdisconnected')?.({target:d})}};
  return d
 }
-function devApp({chosen,permitted,store=devStore}={}){
+function devApp({chosen,permitted,store=devStore,userAgent='',maxTouchPoints=0}={}){
  const nodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
  const main=fakeNode(),canvas=fakeNode(),dummy=fakeNode(),options=[];
  const doc={hidden:false,activeElement:null,getElementById(id){assert(nodes.has(id),'missing '+id);return nodes.get(id)},querySelector(s){return s==='main'?main:s==='canvas'?canvas:dummy},createElement:fakeNode,addEventListener(){}};
  const win={visualViewport:{height:740,width:402,offsetTop:0,addEventListener(){}},addEventListener(){}};
- let candidate=chosen;
+ let candidate=chosen,cacheLookups=0;
  const bluetooth={async requestDevice(o){options.push(o);if(!candidate)throw new DOMException('cancel','NotFoundError');return candidate}};
- if(permitted)bluetooth.getDevices=async()=>permitted;
- const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{}},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
- return {...a,nodes,options,select(d){candidate=d}}
+ if(permitted)bluetooth.getDevices=async()=>{cacheLookups++;return permitted};
+ const a=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio',client+';return {chooseDevice,refreshKnownDevices,releaseDevice,readDeviceIdentity,recordForDevice,registered:()=>registeredDevices.slice(),connected:()=>activeDeviceRecord,ready:()=>encodingReady}')(doc,win,{bluetooth,mediaDevices:{},userAgent,maxTouchPoints},{host:'atom.test',origin:'https://atom.test',pathname:'/'},store,async()=>Response.json({}),()=>0,1);
+ return {...a,nodes,options,cacheLookups:()=>cacheLookups,select(d){candidate=d}}
 }
 const atomA=testAtom('browser-A','AV123456','AAAAAA123456'),atomB=testAtom('browser-B','AV123456','BBBBBB123456'),atomC=testAtom('browser-C','AtomC124',null);
 let da=devApp({chosen:atomA});
@@ -1035,6 +1035,33 @@ da.releaseDevice();const renamed=testAtom('browser-renamed','AtomC124','CCCCCC78
 da.select(renamed);await da.chooseDevice(renamedRecord);assert.deepEqual(da.options.at(-1).filters,[{services:[uuidBase+'0']}]);assert.equal(da.connected().uid,'CCCCCC789ABC');assert(da.ready());
 assert(!JSON.stringify([...devData]).includes('PIN'));
 console.log('Multi-Atom: full-ID validation before writes, name collision, persistent most-recent order, cancellation, getDevices/fallback, legacy behavior and mismatch rejection passed.');
+
+// Connection shortcuts: only a single registered target may bypass the manager.
+// On iOS / Bluefy, skip unverified cached permission objects after page load and
+// open the native chooser during the tap; the physical ID still gates writes.
+const quickData=new Map(),quickStore={getItem:k=>quickData.get(k)||null,setItem:(k,v)=>quickData.set(k,v),removeItem:k=>quickData.delete(k)};
+const quickA=testAtom('quick-A','AV00A001','AAAAAA00A001'),quickB=testAtom('quick-B','AV00B002','BBBBBB00B002');
+const quickStale=testAtom('quick-A','AV00A001','AAAAAA00A001');quickStale.gatt.connect=async()=>{throw new DOMException('stale','NetworkError')};
+const fresh=devApp({chosen:quickA,store:quickStore});fresh.nodes.get('ble').onclick();assert(fresh.nodes.get('devices').open);assert(fresh.nodes.get('pairingHelp').open);
+await fresh.chooseDevice();
+assert.equal(fresh.connected().uid,'AAAAAA00A001');fresh.releaseDevice();
+const ios=devApp({chosen:quickA,permitted:[quickStale],store:quickStore,userAgent:'iPhone Bluefy'});await ios.refreshKnownDevices();
+assert.equal(ios.cacheLookups(),0);
+await ios.nodes.get('ble').onclick();assert(!ios.nodes.get('devices').open);assert.equal(ios.options.length,1);assert.deepEqual(ios.options[0].filters,[{services:[uuidBase+'0'],name:'AV00A001'}]);assert.equal(ios.connected().uid,'AAAAAA00A001');assert(ios.ready());assert.equal(ios.nodes.get('bleNotice').textContent,'');
+ios.releaseDevice();await ios.nodes.get('ble').onclick();assert.equal(ios.connected().uid,'AAAAAA00A001');assert.equal(ios.options.length,1); // same-page verified cache
+ios.releaseDevice();
+const wrong=devApp({chosen:quickB,store:quickStore,userAgent:'iPhone'});const wrongWrites=quickB.writes.length;
+await wrong.nodes.get('ble').onclick();assert.equal(wrong.connected(),null);assert(!wrong.nodes.get('devices').open);assert.equal(quickB.writes.length,wrongWrites);assert.match(wrong.nodes.get('bleNotice').textContent,/個体ID/);
+wrong.select(null);await wrong.nodes.get('ble').onclick();assert(!wrong.nodes.get('devices').open);assert.match(wrong.nodes.get('bleNotice').textContent,/右上のBluetoothボタン/);
+wrong.nodes.get('manageDevices').onclick();assert(wrong.nodes.get('devices').open);assert(!wrong.nodes.get('pairingHelp').open);assert.equal(wrong.nodes.get('bleNotice').textContent,'');wrong.select(quickB);await wrong.chooseDevice();assert.equal(wrong.registered().length,2);wrong.releaseDevice();
+const multi=devApp({chosen:quickB,store:quickStore,userAgent:'iPhone'});multi.nodes.get('ble').onclick();assert(multi.nodes.get('devices').open);assert.equal(multi.options.length,0);assert.equal(multi.connected(),null);
+await multi.chooseDevice(multi.registered()[0]);assert.equal(multi.connected().uid,'BBBBBB00B002');assert.equal(multi.options.length,1);multi.releaseDevice();
+const quickDesktopData=new Map(),quickDesktopStore={getItem:k=>quickDesktopData.get(k)||null,setItem:(k,v)=>quickDesktopData.set(k,v)};
+quickDesktopStore.setItem('atom-device-registry-v1',JSON.stringify(fresh.registered()));
+const desktop=devApp({permitted:[quickA],store:quickDesktopStore});await desktop.refreshKnownDevices();await desktop.nodes.get('ble').onclick();assert(!desktop.nodes.get('devices').open);assert.equal(desktop.options.length,0);assert.equal(desktop.connected().uid,'AAAAAA00A001');desktop.releaseDevice();
+const staleDirect=devApp({chosen:quickA,permitted:[quickStale],store:quickDesktopStore});await staleDirect.refreshKnownDevices();await staleDirect.nodes.get('ble').onclick();assert(!staleDirect.nodes.get('devices').open);assert.match(staleDirect.nodes.get('bleNotice').textContent,/右上のBluetoothボタン/);assert.equal(staleDirect.options.length,0);await staleDirect.nodes.get('ble').onclick();assert.equal(staleDirect.options.length,1);assert.equal(staleDirect.connected().uid,'AAAAAA00A001');staleDirect.releaseDevice();
+console.log('Bluetooth quick connect: first registration, one-device direct path, iOS fresh chooser, verified same-page cache, wrong identity refusal, stale/cancel retry, settings manager, desktop cache, and explicit multi-device selection passed.');
+
 
 
 // Both old and updated hardware remain connectable without any retired IME

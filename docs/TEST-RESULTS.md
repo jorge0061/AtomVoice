@@ -97,3 +97,8 @@ Client: disconnected startup, HTTPS Worker restriction, rejection of API-key pas
 - Dedicated clinical dictation prompt distinguishes plausible phonetic misrecognitions from real measurements and retains uncertainty markers for important clinical ambiguity. Realtime transcription prompt adds general cardiology vocabulary, never patient data. Manual proofreading and referral prompts remain unchanged.
 - Same-recording bounded preceding and already-final following context, no context across independent recordings, no additional requests for the lookahead. Unconfirmed proposals stay visible with the original, and numeric/unit changes, uncertainty markers or changes in a bounded set of critical terms disarm automatic sending. Confirmed manual transmission remains possible; moving into text preserves numeric warnings. Cancellation/error paths retain raw text.
 - Node API and simulated speech tests passed: bounded context sent to the API, ordered final-only delivery, no cross-recording leakage, numeric-looking lexical error, candidate plus raw retention, warning on critical term/negation changes, manual cancel and editable handoff, no unexpected retry, existing authentication/speech/OTA regressions. No real OpenAI usage or clinical audio tested; accuracy improvement must be checked with fictional dictation.
+
+### Bluetooth 接続の短縮（2026-12-23）
+
+- 模擬BLE：1台登録時の中間画面省略、初回の登録導線、複数台の明示的選択、iOS／Bluefyの新規ページでの未検証キャッシュ回避、同一ページ内の確認済みキャッシュ再利用、キャッシュ失敗・キャンセル時の直接再試行、個体ID不一致時の打鍵禁止、設定からの端末管理を確認。
+- 実機Bluefyの選択画面・GATT再接続の所要時間とタップ数は未確認。ファームウェアの変更・再ペアリングは不要。

@@ -352,7 +352,9 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .settings-diagnostics .action{padding:9px 0;min-height:40px}
 .settings-summary-label{flex:1;min-width:0}.settings-summary-label small{display:block;font-size:11px;font-weight:400;color:#77877e;margin-top:2px}
 .settings-menu{padding:0 13px}.settings-menu>summary{min-height:48px}
-#apiPanel{border-radius:16px 16px 0 0}
+#manageDevices{display:flex;align-items:center;gap:8px;min-height:48px;width:100%;text-align:left;font-size:14px;color:#264a40;border-radius:16px 16px 0 0;padding:0 13px}
+#manageDevices::after{content:'';width:7px;height:7px;border-right:1.7px solid #84968d;border-bottom:1.7px solid #84968d;transform:rotate(-45deg);flex-shrink:0;margin-left:auto;margin-right:3px}
+#apiPanel{margin-top:calc(-1 * var(--settings-gap));border-top:0;border-radius:0}
 #otaPanel:not(.is-priority){margin-top:calc(-1 * var(--settings-gap));border-top:0;border-radius:0}
 #usagePanel{margin-top:calc(-1 * var(--settings-gap));border-top:0;border-radius:0 0 16px 16px}
 .settings-menu[open]>summary{border-bottom:1px solid #e7ede8}
@@ -411,9 +413,14 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 .device-select strong,.device-select small{overflow-wrap:anywhere;text-align:left}.device-select small{color:#65796e;font-size:12px}
 .device-remove{flex-shrink:0;padding:8px 2px;font-size:12px;color:#795142}.device-row.active{background:#e7f5ec;border-color:#b5d9c1}
 #newDevice,#disconnectDevice{width:100%;margin-top:8px;min-height:42px}
-#deviceStatus{min-height:20px;color:#80501d;font-size:13px;overflow-wrap:anywhere}
+#deviceStatus{color:#80501d;font-size:13px;overflow-wrap:anywhere}
+#deviceStatus:empty,#bleNotice:empty{display:none}
+#bleNotice{background:#fff2df;color:#80501d;font-size:12px;padding:7px 10px;border-radius:10px;overflow-wrap:anywhere}
+#pairingHelp{margin:7px 0 0}#pairingHelp summary{font-size:12px;color:#667976;cursor:pointer}
+#pairingHelp p{margin:6px 0 0}
 .api-input{display:block;width:100%;border:1px solid #d2dcd7;border-radius:10px;background:#fff;padding:10px 12px;font:inherit;color:inherit;margin:5px 0 13px}</style></head><body>
 <main><div id="focusBar" class="row"><h2 id="focusTitle">文章を入力</h2><span id="keyboardWarning" role="status">数値・単位の確認が必要 · 完了して確認</span><button id="editDone">完了</button></div><header><h1><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-16v12m5-8v4"/></svg>Atom Voice</h1><button id="ble" class="link" aria-label="Bluetooth接続先を選択"><svg viewBox="0 0 24 24"><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg><span id="bleLabel">未接続</span></button><button id="pref" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h9m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></button></header>
+<div id="bleNotice" role="status"></div>
 <nav class="workflow" aria-label="入力モード"><button id="workflowLive" aria-pressed="false">音声入力</button><button id="workflowSummary" aria-pressed="true">テキスト送信</button></nav>
 <section id="cloudRec" class="rec" hidden><div class="row" id="recordMeta"><span id="status" class="status">録音待機中</span><time id="time">00:00</time></div><canvas aria-hidden="true"></canvas>
 <button id="start" class="big"><svg id="recordMic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2m-7 9v3m-3 0h6"/></svg><svg id="holdStopIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span id="label">録音を開始</span><time id="holdTime" hidden>00:00</time><span id="holdGesture" hidden aria-hidden="true"><svg class="gesture-up" viewBox="0 0 16 10"><path d="m3 7 5-5 5 5"/></svg><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span></button></section>
@@ -444,7 +451,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <p class="setting-help" id="currentDevice">未接続</p>
 <div id="deviceList" aria-label="登録済みのAtom"></div>
 <button id="newDevice" class="big">新しいAtomを登録</button>
-<p class="setting-help">新規ペアリングは、対応ファームウェアの本体ボタンを3秒長押しし、オレンジ点滅中（最大60秒）に行います。OTA 1004以降はPIN入力不要。信頼できる場所で新規登録してください。旧版ではPINが必要です。登録済みのAtomへの再接続には不要です。旧版は本体の受付制限・個体IDに未対応です。</p>
+<details id="pairingHelp"><summary>新規ペアリングの方法</summary><p class="setting-help">対応ファームウェアの本体ボタンを3秒長押しし、オレンジ点滅中（最大60秒）に登録します。OTA 1004以降はPIN不要です。信頼できる場所で行ってください。旧版はPINが必要で、受付制限・個体IDに未対応です。登録済みのAtomへの再接続にこの操作は不要です。</p></details>
 <button id="disconnectDevice" class="switch" hidden>接続を解除</button>
 <p id="deviceStatus" role="status"></p>
 </dialog>
@@ -476,6 +483,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <p class="setting-help" id="proofModelHelp" hidden>GPT-6.2 Solは低思考で動作します。</p>
 </section>
 <h3 class="settings-management-label">接続・管理</h3>
+<button id="manageDevices" class="settings-group" type="button"><span class="settings-summary-label">Bluetooth接続先</span><span id="managedDeviceState" class="settings-state">未登録</span></button>
 <details id="apiPanel" class="settings-group settings-menu"><summary><span id="apiConnectionTitle" class="settings-summary-label">AIサーバー接続</span><span id="apiState" class="settings-state" role="status">確認中</span></summary>
 <div class="settings-menu-body">
 <p class="setting-help" id="apiConnectStatus" role="status">初回設定が必要です。</p>
@@ -627,19 +635,34 @@ function renderDeviceList(){
   const sub=document.createElement('small');sub.textContent=(isActive?'接続中':r===registeredDevices[0]?'前回の接続先':'登録済み')+(r.uid?' · ID '+r.uid.slice(-6):' · 旧版・個体ID非対応');
   b.append(name,sub);b.onclick=()=>void chooseDevice(r);
   const remove=document.createElement('button');remove.className='device-remove';remove.type='button';remove.textContent='削除';remove.disabled=deviceBusy()||isActive;
-   remove.setAttribute('aria-label',deviceTitle(r)+' の登録を削除');remove.onclick=()=>{registeredDevices=registeredDevices.filter(x=>x!==r);knownDeviceObjects.delete(r.id);failedCachedDeviceIds.delete(r.id);retryServiceOnlyIds.delete(r.id);saveDeviceRegistry();renderDeviceList()};
+   remove.setAttribute('aria-label',deviceTitle(r)+' の登録を削除');remove.onclick=()=>{registeredDevices=registeredDevices.filter(x=>x!==r);knownDeviceObjects.delete(r.id);failedCachedDeviceIds.delete(r.id);retryServiceOnlyIds.delete(r.id);saveDeviceRegistry();update()};
   row.append(b,remove);list.appendChild(row)
  }
 }
+function preferFreshRegisteredPicker(){
+ // iOS / Bluefy may expose an old device object that cannot reconnect after
+ // navigation. A fresh native chooser is more reliable than a failed cache hop.
+ // Same-page, successfully verified devices are still reused.
+ return /iPhone|iPad|iPod|Bluefy/i.test(navigator.userAgent||'')||(/Macintosh/i.test(navigator.userAgent||'')&&Number(navigator.maxTouchPoints)>1);
+}
 async function refreshKnownDevices(){
- if(typeof navigator.bluetooth?.getDevices!=='function')return;
+ if(preferFreshRegisteredPicker()||typeof navigator.bluetooth?.getDevices!=='function')return;
  try{for(const d of await navigator.bluetooth.getDevices()){if(!failedCachedDeviceIds.has(d.id)&&registeredDevices.some(r=>r.id===d.id))knownDeviceObjects.set(d.id,d)}}catch{}
 }
-function connectionStatus(s){$('deviceStatus').textContent=s}
+function connectionStatus(s){
+ $('deviceStatus').textContent=s;
+ // A direct reconnect has no intermediate dialog; show any error beside the
+ // Bluetooth button instead. Never overwrite medical/AI review warnings.
+ $('bleNotice').textContent=$('devices').open?'':s;
+}
 function displayDeviceConnection(r){
- $('bleLabel').textContent=r?r.name:'未接続';$('ble').classList.toggle('on',!!r);
- $('ble').setAttribute('aria-label',r?'Bluetooth接続中：'+deviceTitle(r)+'。接続先を選択':'Bluetooth未接続。接続先を選択');
- $('ble').title=r?deviceTitle(r):'Bluetooth接続先を選択';
+ const connected=!!r&&!!device?.gatt?.connected;
+ const only=!connected&&registeredDevices.length===1?registeredDevices[0]:null;
+ $('bleLabel').textContent=bleConnecting?'接続中…':connected?r.name:'未接続';$('ble').classList.toggle('on',connected&&!bleConnecting);
+ $('ble').setAttribute('aria-label',bleConnecting?'Bluetooth接続処理中':connected?'Bluetooth接続中：'+deviceTitle(r)+'。接続先を管理':only?'Bluetooth未接続。'+deviceTitle(only)+'に再接続':'Bluetooth未接続。接続先を選択');
+ $('ble').title=connected?deviceTitle(r):only?deviceTitle(only)+' に接続':'Bluetooth接続先を選択';
+ $('managedDeviceState').textContent=bleConnecting?'接続中…':connected?r.name:registeredDevices.length?registeredDevices.length+'台登録済み':'未登録';
+ $('managedDeviceState').dataset.state=connected&&!bleConnecting?'ready':'idle';
 }
 function handleDeviceDisconnect(e){if(e.target===device)bleDown()}
 function releaseDevice(){
@@ -872,7 +895,7 @@ function update(){
  if(native)$('diff').hidden=true;
  $('pref').disabled=starting||recording||finishing||writing||pending>0||scheduler.busy||liveWorkPending();
  $('save').disabled=otaBusy;
- $('ble').disabled=deviceBusy();
+ $('ble').disabled=$('manageDevices').disabled=deviceBusy();displayDeviceConnection(activeDeviceRecord);
  if($('devices').open)renderDeviceList();
  if(otaBusy){
   for(const id of ['start','send','proof','referral','speed','encoding','autoSend','ble','workflowLive','workflowSummary','save'])$(id).disabled=true;
@@ -2017,19 +2040,28 @@ async function chooseDevice(expected=null){
   await connectAtomGatt(selected,expected);
   if(!selected.gatt.connected||!activeDeviceRecord)throw Error('Bluetooth接続が切れました');
    if(expected){failedCachedDeviceIds.delete(expected.id);retryServiceOnlyIds.delete(expected.id)}failedCachedDeviceIds.delete(selected.id);
-   $('devices').close();if(!activeDeviceRecord.uid)message('旧版：個体IDは確認できません。接続先PCを確認してください');
+   connectionStatus('');if($('devices').open)$('devices').close();if(!activeDeviceRecord.uid)message('旧版：個体IDは確認できません。接続先PCを確認してください');
  }catch(e){
   // Cancelled chooser retains the existing connection. A failed GATT attempt
   // never leaves a writable characteristic belonging to an unverified target.
   if(attempting&&device===attempting)releaseDevice();
-   if(cached&&expected){knownDeviceObjects.delete(expected.id);failedCachedDeviceIds.add(expected.id);retryServiceOnlyIds.add(expected.id);connectionStatus('保存済みのBluetooth接続を再取得します。もう一度同じAtomを選んでください。')}
-   else if(expected?.uid&&!attempting&&e?.name==='NotFoundError'&&!retryServiceOnlyIds.has(expected.id)){retryServiceOnlyIds.add(expected.id);connectionStatus('接続先が見つかりませんでした。もう一度選ぶと名称で絞らず検索します。個体IDは確認します。')}
+   if(cached&&expected){knownDeviceObjects.delete(expected.id);failedCachedDeviceIds.add(expected.id);connectionStatus($('devices').open?'保存済みのBluetooth接続を再取得します。もう一度同じAtomを選んでください。':'保存済みのBluetooth接続を再取得します。右上のBluetoothボタンをもう一度押してください。')}
+   else if(expected?.uid&&!attempting&&e?.name==='NotFoundError'&&!retryServiceOnlyIds.has(expected.id)){retryServiceOnlyIds.add(expected.id);connectionStatus('接続先が見つかりませんでした。'+($('devices').open?'もう一度選ぶと':'右上のBluetoothボタンをもう一度押すと')+'名称で絞らず検索します。個体IDは確認します。')}
    else connectionStatus(e?.name==='NotFoundError'?'接続先が選択されませんでした':(e?.message||'接続できませんでした'));
  }finally{bleConnecting=false;update();if(attempting&&device===attempting&&activeDeviceRecord&&attempting.gatt.connected)void maybePromptUpdate(attempting)}
 }
+function openDeviceManager(){
+ if(deviceBusy()||$('devices').open)return;
+ connectionStatus('');$('pairingHelp').open=!registeredDevices.length;renderDeviceList();$('devices').showModal();void refreshKnownDevices()
+}
+$('manageDevices').onclick=openDeviceManager;
 $('ble').onclick=()=>{
  if(deviceBusy())return;
- connectionStatus('');renderDeviceList();$('devices').showModal();void refreshKnownDevices()
+ // Only a single registered destination is unambiguous. For two or more,
+ // require an explicit choice every time. Connected users can switch or
+ // disconnect from the same button; registration stays in the manager.
+ if(!device?.gatt?.connected&&registeredDevices.length===1)return chooseDevice(registeredDevices[0]);
+ openDeviceManager()
 };
 $('closeDevices').onclick=()=>{if(!bleConnecting)$('devices').close()};
 $('devices').addEventListener('cancel',e=>{if(bleConnecting)e.preventDefault()});
@@ -2355,4 +2387,5 @@ $('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),t
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
 window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
 window.addEventListener('pagehide',()=>{if(liveMode){liveStopAuto();liveSession?.close();liveRows.length=0;}stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
+void refreshKnownDevices();
 </script></body></html>`;
