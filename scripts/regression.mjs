@@ -56,7 +56,7 @@ decisionsResult=yesNo(.99,.01);for(const body of [{text:'脈拍35回',clinical:t
  routed=await runRoute({...body,model:'auto'});assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
 }
 routed=await runRoute({text:'心不全入院',model:'auto'},'/referral');assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');assert.equal(routeCalls[0].body.reasoning.effort,'low');
-// Jev uses the exact same gate with a separately scoped credential, and
+// Jev uses provider-specific trial thresholds with a separately scoped credential, and
 // never sends text to TypeSafe unless explicitly selected for voice review.
 const jevEnv={TYPESAFE_API_KEY:'mock-jev-test-key'};
 const nouls=(natural,suspect)=>({natural:{type:'noul',noul:natural},suspect:{type:'noul',noul:suspect}});
@@ -66,9 +66,19 @@ assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].url,'https://api.ty
 assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'manual');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
 assert.equal(routeCalls[0].body.model,'jev-1.16.0');assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});assert.equal(routeCalls[0].body.questions.natural.type,'noul');
 assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert(Math.abs(routed.cost-.0000042)<1e-12);
-for(const answers of [nouls(.6,.3),nouls(.99,.03),nouls(.97,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
+for(const answers of [nouls(.6,.3),nouls(.99,.601),nouls(.849,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
  jevResult=answers;routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
  assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);
+}
+// Replay actual measured scores of fixed synthetic snippets: verify route
+// logic, not provider accuracy or clinical truth. Boundary values inclusive.
+for(const [n,s] of [[.89,.13],[.96,.18],[.88,.41],[.91,.58],[.86,.52],[.95,.59],[.92,.41],[.94,.55],[.85,.60]]){
+ jevResult=nouls(n,s);routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);
+ assert.equal(routeCalls.length,1);assert.equal(routed.route,'fast-pass');assert.equal(routed.text,natural);
+}
+for(const [n,s] of [[.56,.56],[.58,.67],[.07,.99],[.19,.84],[.18,.95],[.62,.97],[.46,.84],[.29,.88]]){
+ jevResult=nouls(n,s);routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
+ assert.equal(routeCalls.length,2);assert.equal(routed.route,'sol-review');
 }
 jevResult=nouls(.99,.01);jevModel='wrong';routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.judgeStatus,'unavailable');jevModel='jev-1.16.0';
 for(const status of [400,401,402,403,422,429,503,529]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable');assert.equal(routed.judgeFailure,'http');assert.equal(routed.judgeHttpStatus,status);
@@ -106,7 +116,7 @@ routed=await runRoute({text:natural,model:'auto-jev'},'/referral');assert.equal(
 decisionsResult=yesNo(.99,.01);routed=await runRoute({text:natural,model:'auto',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/decisions$/);assert.equal(routeCalls[0].headers.Authorization,'Bearer mock');assert.equal(routed.judge,'luna');
 const jsStatus=await(await get('/status',{...env,...jevEnv})).json();assert.equal(jsStatus.jevConfigured,true);assert(!JSON.stringify(jsStatus).includes(jevEnv.TYPESAFE_API_KEY));
 globalThis.fetch=savedFetch;
-console.log('Jev: separately scoped key, selected-only transfer, exact raw pass, conservative fallback, billing errors, no-key guard and identical thresholds passed.');
+console.log('Jev: separately scoped key, selected-only transfer, exact raw pass, conservative fallback, billing errors, no-key guard and provider-specific trial thresholds passed.');
 console.log('Sol + Decisions: strict probability gate, exact raw preservation, ambiguity and error fallback, numeric bypass, referral/manual control and cost checks passed.');
 await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
 assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');

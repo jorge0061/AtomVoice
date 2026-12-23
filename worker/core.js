@@ -88,10 +88,13 @@ const JEV_EVAL_CASES=Object.freeze([
 ]);
 export function hasJevKey(env){return typeof env.TYPESAFE_API_KEY==='string'&&env.TYPESAFE_API_KEY.trim().length>0}
 function validProbability(value){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=1?value:NaN}
-function decideGate(natural,suspect){
- // The same conservative, unvalidated starting thresholds apply to both models.
+function decideGate(natural,suspect,provider='luna'){
  if(!Number.isFinite(natural)||!Number.isFinite(suspect))return 'unavailable';
- return natural>=.98&&suspect<=.02?'passed':'uncertain';
+ // Jev and Luna have different score distributions. The Jev trial threshold
+ // was checked against the fixed 16 synthetic snippets, NOT clinical accuracy.
+ // Keep the conservative Luna threshold until separately evaluated.
+ const [minNatural,maxSuspect]=provider==='jev'?[.85,.60]:[.98,.02];
+ return natural>=minNatural&&suspect<=maxSuspect?'passed':'uncertain';
 }
 // Diagnostic exception text is restricted to a fixed synthetic request only.
  // Never expose provider error bodies, full URLs, text from a real recording,
@@ -136,7 +139,7 @@ async function judgeJev(req,env,target,reference,following,deadlineMs=3500){
   if(Number.isFinite(d?.usage?.input_tokens)&&d.usage.input_tokens>=0)cost=d.usage.input_tokens*.042/1e6;
   if(d?.model!==JEV_MODEL)return {status:'unavailable',failure:'model_mismatch',cost};
   const p=name=>d.answers?.[name]?.type==='noul'?validProbability(d.answers[name].noul):NaN;
-  const natural=p('natural'),suspect=p('suspect'),status=decideGate(natural,suspect);
+  const natural=p('natural'),suspect=p('suspect'),status=decideGate(natural,suspect,'jev');
   return status==='unavailable'?{status,failure:'answer_format',cost}:{status,natural,suspect,cost};
  }catch(e){return {status:'unavailable',failure:req.signal.aborted?'cancelled':signal.aborted||e?.name==='TimeoutError'?'timeout':'network',...(deadlineMs===8000?{detail:jevTransportDetail(e)}:{}),cost}}
 }
@@ -818,7 +821,7 @@ function renderJevTest(){
 function renderConnection(){
  const jevSelected=settings.proofModel==='auto-jev',autoSelected=settings.proofModel==='auto',solSelected=settings.proofModel==='gpt-6.2-sol';
  $('proofModelHelp').hidden=!solSelected&&!autoSelected&&!jevSelected;
- $('proofModelHelp').textContent=enabled&&(jevSelected?!serverSupportsJev:autoSelected?!serverSupportsAuto:!serverSupportsSol)?'選択したモデルには個人APIサーバーの更新が必要です。':jevSelected?(enabled&&!jevConfigured?'Jev未設定：個人WorkerにTYPESAFE_API_KEY（Secret）を登録してください。':'Jev（TypeSafe AI）に文章を送信して高速判定。疑わしい文・数値は6.2 Solへ。実患者情報は入力しないでください。'):autoSelected?'音声だけLunaで高速判定。疑わしい文や数値は6.2 Sol（低思考）。手動校閲・紹介状も6.2 Sol。':'GPT-6.2 Solは低思考で動作します。';
+ $('proofModelHelp').textContent=enabled&&(jevSelected?!serverSupportsJev:autoSelected?!serverSupportsAuto:!serverSupportsSol)?'選択したモデルには個人APIサーバーの更新が必要です。':jevSelected?(enabled&&!jevConfigured?'Jev未設定：個人WorkerにTYPESAFE_API_KEY（Secret）を登録してください。':'Jev（TypeSafe AI）に文章を送信して高速判定。暫定閾値で疑わしい文・数値は6.2 Solへ。実患者情報は入力しないでください。'):autoSelected?'音声だけLunaで高速判定。疑わしい文や数値は6.2 Sol（低思考）。手動校閲・紹介状も6.2 Sol。':'GPT-6.2 Solは低思考で動作します。';
  const ready=enabled&&connectionCurrent();
  const apiState=$('apiState'),autoRenew=enabled&&!!savedAccessCode;
  apiState.textContent=connectionBusy?'確認中…':ready?'接続済み':autoRenew?'自動再接続':serverURL?'再接続が必要':'未設定';
