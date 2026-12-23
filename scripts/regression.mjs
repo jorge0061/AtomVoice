@@ -997,13 +997,11 @@ console.log('Locked realtime manual mode and background cancellation safety pass
 // Settings are global, match the real recording/document controls, and save
 // on change from either tab without turning a manual send into auto-send.
 const hintsCfg=heldMock({terms:'心筋生検、PCI',nativeVersion:1,speedDefaultVersion:1});await flushTick();
-hintsCfg.nodes.get('pref').onclick();const hintBox=hintsCfg.nodes.get('terms'),hintAdd=hintsCfg.nodes.get('addDefaultTerms');
-hintAdd.onclick();const mergedHints=hintBox.value;
-assert(mergedHints.startsWith('心筋生検、PCI、'));assert(mergedHints.includes('完全房室ブロック'));assert.equal(mergedHints.split('、').filter(x=>x==='PCI').length,1);
-assert.equal(hintsCfg.app.getPrefs().terms,mergedHints);assert(mergedHints.length<=500&&mergedHints.split('、').length<=40);
-hintAdd.onclick();assert.equal(hintBox.value,mergedHints);
-hintBox.value='';hintBox.oninput();assert.equal(hintsCfg.app.getPrefs().terms,'');hintAdd.onclick();assert.equal(hintBox.value,standardHints);
-hintBox.value=Array.from({length:40},(_,i)=>'語'+i).join('、');hintBox.oninput();const fullHints=hintBox.value;hintAdd.onclick();assert.equal(hintBox.value,fullHints);
+hintsCfg.nodes.get('pref').onclick();const hintBox=hintsCfg.nodes.get('terms');
+assert.equal(hintBox.value,'心筋生検、PCI');assert(!settingsHtml.includes('標準ヒントを追加'));assert(!html.includes('addDefaultTerms'));
+hintBox.value='';hintBox.oninput();assert.equal(hintsCfg.app.getPrefs().terms,'');
+hintBox.value='心筋生検、LVEF';hintBox.oninput();assert.equal(hintsCfg.app.getPrefs().terms,'心筋生検、LVEF');
+hintsCfg.nodes.get('save').onclick();hintsCfg.nodes.get('pref').onclick();assert.equal(hintBox.value,'心筋生検、LVEF');
 
 const cfg=heldMock({recordMode:'hold',holdProof:false,proofModel:'gpt-5.4',pause:1500,delay:'low',terms:'PCI',nativeVersion:1,speedDefaultVersion:1});await flushTick();
 cfg.nodes.get('pref').onclick();

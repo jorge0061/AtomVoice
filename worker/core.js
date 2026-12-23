@@ -730,7 +730,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <div id="cloudSettings"><div class="setting-row"><label for="delay">リアルタイム認識の遅延</label><select id="delay"><option value="low">短め</option><option value="medium">標準</option></select></div>
 <div class="setting-row"><label for="pause">文確定までの無音時間</label><select id="pause"><option value="1000">1.0秒</option><option value="1500">1.5秒</option><option value="2000">2.0秒</option><option value="3000">3.0秒</option></select></div>
 </div>
-<div id="termSettings"><label class="setting-label" for="terms">音声認識の医学用語ヒント</label><textarea id="terms" maxlength="500" rows="4" placeholder="胸水貯留、LVEF、PCI など"></textarea><p class="setting-help">入力した語だけを送信します。読点・改行で区切り、最大40語・500字。空欄ならヒントなし。</p><button id="addDefaultTerms" class="action" type="button">標準ヒントを追加</button></div>
+<div id="termSettings"><label class="setting-label" for="terms">音声認識の医学用語ヒント</label><textarea id="terms" maxlength="500" rows="4" placeholder="胸水貯留、LVEF、PCI など"></textarea><p class="setting-help">入力した語だけを送信します。読点・改行で区切り、最大40語・500字。空欄ならヒントなし。</p></div>
 </details>
 </section>
 <section id="pcInputGroup" class="settings-group" aria-labelledby="deviceSettingsTitle">
@@ -830,7 +830,6 @@ const PROOF_MODELS=['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'];
 function normalizeProofModel(model){return PROOF_MODELS.includes(model)?model:'gpt-5.4-mini'}
 function proofModelLabel(model){return model==='jev-1.16.0'?'Jev':model==='gpt-6-luna'?'Luna':model==='gpt-6.2-sol'?'6.2 Sol':model==='gpt-5.4'?'5.4':'mini'}
 const DEFAULT_TRANSCRIPTION_TERMS=${JSON.stringify(defaults)},PREVIOUS_TRANSCRIPTION_TERMS=${JSON.stringify(previousDefaultTerms)};
-${transcriptionKeywords.toString()}
 let settings={terms:DEFAULT_TRANSCRIPTION_TERMS,termsDefaultVersion:1,delay:'low',proofModel:'gpt-5.4',source:'native',care:false,nativeVersion:1,speed:3,speedDefaultVersion:1,encoding:"D",pause:1500,idleStop:20,recordMode:"hold",holdProof:false};
 let held=null,holdPointer=null,holdStartY=0,holdStopTap=false,holdKey=null,warmMic=null,micOpening=null,micEpoch=0,holdSerial=0,holdInvalidated=false;
 const holdJobs=new Map(),HOLD_LIMIT=8,MIC_IDLE_MS=60000,IDLE_STOP_OPTIONS=[10,15,20,25,30,35,40,45,50,55,60];
@@ -1661,18 +1660,6 @@ function prefs(skipRelease=false){
  $('apiServer').value=serverURL;$('apiAccessCode').value='';$('apiAccessCode').placeholder=savedAccessCode?'保存済み（変更時のみ入力）':'専用サーバーの接続コード';$('apiSaveCode').checked=saveCodePreference;
  $('settings').showModal();$('settingsScroll').scrollTop=0;watchButtonEncoding();update();if(skipRelease!==true)void refreshRelease();
 }
-$('addDefaultTerms').onclick=()=>{
- const box=$('terms'),original=String(box.value||''),seen=new Set(transcriptionKeywords(original));
- let text=original,added=0,missing=0;
- for(const term of transcriptionKeywords(DEFAULT_TRANSCRIPTION_TERMS)){
-  if(seen.has(term))continue;
-  const candidate=text+(text.trim()?'、':'')+term;
-  if(seen.size>=40||candidate.length>500){missing++;continue}
-  text=candidate;seen.add(term);added++
- }
- box.value=text;if(added)saveLocalPreferences();
- message(added?'標準ヒントを'+added+'語追加しました'+(missing?'（入力上限あり）':'')+'。':missing?'入力上限のため追加できません。':'標準ヒントは追加済みです。')
-};
 function saveLocalPreferences(){
  settings.terms=String($('terms').value||'').slice(0,500);
  settings.delay=$('delay').value==='medium'?'medium':'low';
