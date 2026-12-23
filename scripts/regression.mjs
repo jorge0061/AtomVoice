@@ -158,6 +158,47 @@ routed=await runRoute({text:natural,model:'auto-jev',clinical:true});assert.equa
 routed=await runRoute({text:natural,model:'auto-jev'},'/referral');assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);
 decisionsResult=yesNo(.99,.01);routed=await runRoute({text:natural,model:'auto',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/decisions$/);assert.equal(routeCalls[0].headers.Authorization,'Bearer mock');assert.equal(routed.judge,'luna');
 const jsStatus=await(await get('/status',{...env,...jevEnv})).json();assert.equal(jsStatus.jevConfigured,true);assert(!JSON.stringify(jsStatus).includes(jevEnv.TYPESAFE_API_KEY));
+// Shared-state Jev batch for one released recording. Synthetic fixtures,
+// exact upstream targets and one shared state; no paid API calls.
+{
+const batchText='平素より大変お世話になっております。新エコーで評価した。胸痛は認めません。安全帽子ブロックを認めた。経過を報告します。';
+const batchParts=['平素より大変お世話になっております。','新エコーで評価した。','胸痛は認めません。','安全帽子ブロックを認めた。','経過を報告します。'];
+let batchAnswers={},batchHTTP=0,batchSolError=false;
+function batchScores(n,failed=[]){const a={};for(let i=1;i<=n;i++){a['natural_'+i]={type:'noul',noul:failed.includes(i)?.4:.99};a['suspect_'+i]={type:'noul',noul:failed.includes(i)?.9:.01}}return a}
+globalThis.fetch=async(url,options)=>{
+ const body=JSON.parse(options.body);routeCalls.push({url,body});
+ if(url.endsWith('/systemone'))return batchHTTP?new Response('',{status:batchHTTP}):Response.json({model:'jev-1.16.0',answers:batchAnswers,usage:{input_tokens:900}});
+ if(batchSolError)return new Response('',{status:503});
+ let raw=body.input[1].content[0].text;
+ if(raw.startsWith('{'))raw=JSON.parse(raw).target;
+ const text=raw.replaceAll('新エコー','心エコー').replaceAll('安全帽子ブロック','完全房室ブロック');
+ return Response.json({status:'completed',output:[{content:[{type:'output_text',text}]}],usage:{input_tokens:1300,input_tokens_details:{cached_tokens:1137,cache_write_tokens:0},output_tokens:40,output_tokens_details:{reasoning_tokens:20}}})
+};
+const batchRun=text=>runRoute({text,model:'auto-jev',clinical:true,hold:true},'/proof',jevEnv);
+batchAnswers=batchScores(5);
+let heldBatchResult=await batchRun(batchText);
+assert.equal(routeCalls.length,1);assert.equal(heldBatchResult.text,batchText);assert.equal(heldBatchResult.route,'fast-pass');assert.equal(heldBatchResult.batch.judgeCalls,1);assert.equal(heldBatchResult.batch.solGroups.length,0);
+const state=JSON.parse(routeCalls[0].body.state);
+assert.deepEqual(state.segments.map(x=>x.text),batchParts);assert.equal(state.segments.map(x=>x.text).join(''),batchText);
+assert.equal(Object.keys(routeCalls[0].body.questions).length,10);assert.equal(Object.keys(state.rubric).length,2);
+assert(!JSON.stringify(routeCalls[0].body.questions).includes(batchParts[0]));assert.match(routeCalls[0].body.questions.natural_2.instructions,/rubric.natural.*id 2/);
+batchAnswers=batchScores(5,[2,4]);heldBatchResult=await batchRun(batchText);
+assert.equal(routeCalls.length,3);assert.equal(routeCalls.filter(x=>x.url.endsWith('/systemone')).length,1);
+assert.deepEqual(heldBatchResult.batch.solGroups,[{from:2,to:2},{from:4,to:4}]);assert.deepEqual(heldBatchResult.batch.segments.map(x=>x.status),['passed','uncertain','passed','uncertain','passed']);
+const calls=routeCalls.slice(1).map(x=>JSON.parse(x.body.input[1].content[0].text));
+assert.deepEqual(calls.map(x=>x.target),[batchParts[1],batchParts[3]]);assert.equal(calls[0].reference,batchParts[0]);assert(calls[0].following.startsWith(batchParts[2]));assert.equal(heldBatchResult.text,batchText.replace('新エコー','心エコー').replace('安全帽子ブロック','完全房室ブロック'));
+assert(routeCalls.slice(1).every(x=>JSON.stringify(x.body.input[0])===JSON.stringify(fixedPrefix)&&x.body.store===false));
+assert.equal(heldBatchResult.usage.inputTokens,2600);assert.equal(heldBatchResult.usage.cachedTokens,2274);assert.equal(heldBatchResult.usage.outputTokens,80);assert.equal(heldBatchResult.judgeUsage.inputTokens,900);assert(heldBatchResult.costComplete);
+assert(Math.abs(heldBatchResult.cost-(900*.042+2*(163*2+1137*.1+40*10))/1e6)<1e-12);
+batchAnswers=batchScores(5,[2,3]);heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.length,2);assert.deepEqual(heldBatchResult.batch.solGroups,[{from:2,to:3}]);assert.equal(JSON.parse(routeCalls[1].body.input[1].content[0].text).target,batchParts[1]+batchParts[2]);
+batchAnswers=batchScores(5);delete batchAnswers.suspect_2;heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.length,2);assert.equal(heldBatchResult.batch.segments[1].status,'unavailable');assert.equal(heldBatchResult.judgeFailure,'answer_format');
+batchHTTP=503;heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.length,2);assert.equal(heldBatchResult.judgeStatus,'unavailable');assert.equal(routeCalls[1].body.input[1].content[0].text,batchText);assert.equal(heldBatchResult.batch.solGroups.length,1);batchHTTP=0;
+batchAnswers=batchScores(2);heldBatchResult=await batchRun('平素より大変お世話になっております。えーと、経過をご報告します。');assert.equal(routeCalls.length,2);assert.equal(Object.keys(routeCalls[0].body.questions).length,2);assert.equal(heldBatchResult.batch.segments[1].status,'skipped');
+batchAnswers=batchScores(5,[2]);batchSolError=true;heldBatchResult=await batchRun(batchText);assert.match(heldBatchResult.error,/原文を保持/);assert.equal(routeCalls.length,2);assert(heldBatchResult.cost>0);batchSolError=false;
+const longer=('心エコーで左室駆出率35%を認めた。').repeat(40);batchAnswers=batchScores(12);heldBatchResult=await batchRun(longer);assert.equal(routeCalls.length,1);assert.equal(heldBatchResult.text,longer);assert(heldBatchResult.batch.segments.length<=12);assert.equal(JSON.parse(routeCalls[0].body.state).segments.map(x=>x.text).join(''),longer);
+heldBatchResult=await batchRun('あ'.repeat(1801));assert.equal(routeCalls.length,0);assert.match(heldBatchResult.error,/1800/);
+console.log('Held shared-state batch: one Jev call, exact pass-through, selective/adjacent Sol, stable prefix, model/score failure fallback, no paid retries, aggregate cost and bounded length passed.');
+}
 globalThis.fetch=savedFetch;
 console.log('Jev: separately scoped key, selected-only transfer, exact raw pass, conservative fallback, billing errors, no-key guard and provider-specific trial thresholds passed.');
 console.log('Sol + Decisions: strict probability gate, exact raw preservation, ambiguity and error fallback, numeric bypass, referral/manual control and cost checks passed.');
@@ -553,7 +594,7 @@ function heldMock(saved={care:false,nativeVersion:1,speedDefaultVersion:1},realt
  const nav={bluetooth:{},mediaDevices:{getUserMedia:async()=>{if(micGate)await micGate;const track={stopped:false,stop(){this.stopped=true},clone(){const t={enabled:true,stopped:false,stop(){this.stopped=true}};clones.push(t);return t}};tracks.push(track);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}}};
  const fakeFetch=async(path,opts)=>{
   if(path.startsWith(workerURL+'/'))path=new URL(path).pathname;
-  if(path==='/status')return Response.json({protocol:1,enabled:true,...(saved?.testSupportsSol?{proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false}: {})});
+  if(path==='/status')return Response.json({protocol:1,enabled:true,...(saved?.testSupportsSol?{proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:saved?.testJev===true}: {})});
   if(path==='/proof'){proofCalls.push(JSON.parse(opts.body));if(proofResponse)return Response.json(proofResponse);return new Promise(resolve=>proofGates.push(resolve))}
   if(path==='/referral'){referralCalls.push(JSON.parse(opts.body));return new Promise(resolve=>referralGates.push(resolve))}
   if(path==='/token'){tokenCalls++;if(tokenGate)await tokenGate;return Response.json({value:'fake-token'})}
@@ -600,6 +641,17 @@ assert.match(review.nodes.get('liveInfoRoute').textContent,/概算費用 ¥0.225
 assert.equal(review.sendCalls.length,1);assert.equal(review.proofCalls.length,1);assert(!review.nodes.get('ask').open);
 review.nodes.get('closeLiveInfo').onclick();assert(!review.nodes.get('liveInfo').open);assert.equal(review.nodes.get('liveInfoRaw').textContent,'');
 checkBubble.onclick();assert(review.nodes.get('ask').open);review.nodes.get('no').onclick();await flushTick();assert.equal(review.sendCalls.length,1);assert.equal(review.app.getRows()[0].state,'sent');
+// Ordinary released holds use one bubble and one ordered transfer, even when
+// one batch evaluates several sentences. Realtime remains sentence segmented.
+const batchHold=heldMock({nativeVersion:1,speedDefaultVersion:1,proofModel:'auto-jev',testSupportsSol:true,testJev:true});await flushTick();batchHold.app.setWorkflow(true);batchHold.app.arm();batchHold.app.setProof(true);
+const batchInput='平素より大変お世話になっております。新エコーで評価した。';
+const batchOutput='平素より大変お世話になっております。心エコーで評価した。';
+batchHold.setProof({text:batchOutput,model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',batch:{judgeCalls:1,segments:[{id:1,status:'passed',natural:.99,suspect:.01},{id:2,status:'uncertain',natural:.4,suspect:.8}],solGroups:[{from:2,to:2}]},judgeUsage:{inputTokens:500},usage:{inputTokens:1300,outputTokens:40},cost:.001});
+await batchHold.app.holdStart();batchHold.tick();const batchHoldDone=batchHold.app.holdStop();await flushTick();await batchHold.result(batchInput);await batchHoldDone;await flushTick();
+assert.deepEqual(batchHold.proofCalls,[{text:batchInput,model:'auto-jev',clinical:true,hold:true}]);assert.equal(batchHold.app.getRows().length,1);assert.deepEqual(batchHold.sendCalls,[batchOutput]);
+batchHold.nodes.get('liveList').children[0].children[1].onclick();assert.match(batchHold.nodes.get('liveInfoRoute').textContent,/Jev 1回・2区間判定 \/ Sol 1回（1区間）/);assert.match(batchHold.nodes.get('liveInfoRoute').textContent,/区間 1：通過/);assert.match(batchHold.nodes.get('liveInfoRoute').textContent,/Sol対象：2/);assert.equal(batchHold.nodes.get('liveInfoRaw').textContent,batchInput);
+batchHold.nodes.get('closeLiveInfo').onclick();batchHold.app.setProof(false);
+await batchHold.app.holdStart();batchHold.tick();const rawHoldDone=batchHold.app.holdStop();await flushTick();await batchHold.result(batchInput);await rawHoldDone;await flushTick();assert.equal(batchHold.app.getRows().length,2);assert.deepEqual(batchHold.sendCalls,[batchOutput,batchInput]);assert.equal(batchHold.proofCalls.length,1);batchHold.app.releaseWarmMic();
 // Auto off retains editable candidate, numeric warning and manual transmission path.
 review.nodes.get('liveAuto').onclick();assert(!review.app.state().liveArmed);
 await review.app.holdStart();review.tick();const reviewedManual=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewedManual;await flushTick();
