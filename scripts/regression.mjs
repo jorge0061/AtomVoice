@@ -65,7 +65,7 @@ routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jev
 assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].url,'https://api.typesafe.ai/v1/systemone');
 assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'manual');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
 assert.equal(routeCalls[0].body.model,'jev-1.16.0');assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});assert.equal(routeCalls[0].body.questions.natural.type,'noul');
-assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert(Math.abs(routed.cost-.0000042)<1e-12);
+assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert.deepEqual(routed.judgeScores,{natural:.99,suspect:.01});assert.deepEqual(routed.judgeThresholds,{minNatural:.85,maxSuspect:.60});assert(Math.abs(routed.cost-.0000042)<1e-12);
 for(const answers of [nouls(.6,.3),nouls(.99,.601),nouls(.849,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
  jevResult=answers;routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
  assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);
@@ -78,7 +78,7 @@ for(const [n,s] of [[.89,.13],[.96,.18],[.88,.41],[.91,.58],[.86,.52],[.95,.59],
 }
 for(const [n,s] of [[.56,.56],[.58,.67],[.07,.99],[.19,.84],[.18,.95],[.62,.97],[.46,.84],[.29,.88]]){
  jevResult=nouls(n,s);routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
- assert.equal(routeCalls.length,2);assert.equal(routed.route,'sol-review');
+ assert.equal(routeCalls.length,2);assert.equal(routed.route,'sol-review');assert.deepEqual(routed.judgeScores,{natural:n,suspect:s});assert.deepEqual(routed.judgeThresholds,{minNatural:.85,maxSuspect:.60});
 }
 jevResult=nouls(.99,.01);jevModel='wrong';routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.judgeStatus,'unavailable');jevModel='jev-1.16.0';
 for(const status of [400,401,402,403,422,429,503,529]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable');assert.equal(routed.judgeFailure,'http');assert.equal(routed.judgeHttpStatus,status);
@@ -467,7 +467,9 @@ smokeApp.newLiveSession();smokeApp.onEvent({data:JSON.stringify({type:'input_aud
 smokeApp.onEvent({data:JSON.stringify({type:'conversation.item.input_audio_transcription.delta',item_id:'one',delta:'途中',event_id:'d1'})});
 assert(!smokeNodes.get('liveDraft').hidden);assert(!smokeNodes.get('liveDraft').textContent.includes('途中'));
 smokeApp.onEvent({data:JSON.stringify({type:'conversation.item.input_audio_transcription.completed',item_id:'one',transcript:'架空の文章。'})});
-assert.equal(smokeApp.getRows()[0].state,'unsent');assert.equal(smokeNodes.get('liveList').children[0].children[0].textContent,'架空の文章。');assert(smokeNodes.get('liveDraft').hidden);assert(!smokeNodes.get('liveDraft').textContent.includes('架空の文章。'));
+assert.equal(smokeApp.getRows()[0].state,'unsent');assert.equal(smokeNodes.get('liveList').children[0].children[0].children[0].textContent,'架空の文章。');assert(smokeNodes.get('liveList').children[0].children[0].disabled);
+const smokeInfo=smokeNodes.get('liveList').children[0].children[1];assert(!smokeInfo.disabled);smokeInfo.onclick();assert(smokeNodes.get('liveInfo').open);assert.equal(smokeNodes.get('liveInfoRaw').textContent,'架空の文章。');assert.equal(smokeNodes.get('liveInfoCorrected').textContent,'AI校閲なし');smokeNodes.get('closeLiveInfo').onclick();
+assert(smokeNodes.get('liveDraft').hidden);assert(!smokeNodes.get('liveDraft').textContent.includes('架空の文章。'));
 smokeNodes.get('liveMove').onclick();assert.equal(smokeApp.getMode(),false);assert.equal(smokeNodes.get('field').value,'架空の文章。');assert.equal(smokeApp.getRows()[0].state,'moved');
 console.log('Whole-page startup, workflow switch, interim -> unique finalized bubble, and unsent handoff to summary passed.');
 
@@ -540,10 +542,21 @@ hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
 hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
 // Auto mode sends the protected recognition original and retains the proposal.
-const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-5.4-mini',cost:0});
+const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeScores:{natural:.91,suspect:.72},judgeThresholds:{minNatural:.85,maxSuspect:.60},judgeMs:82,cost:0});
 await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
 assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'sent');assert.deepEqual(review.sendCalls,['駆出率35%。']);assert(review.app.state().liveArmed);
-const checkBubble=review.nodes.get('liveList').children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率35%。');assert.match(checkBubble.children[2].textContent,/校閲案：駆出率53%/);assert(!checkBubble.children[2].hidden);
+const checkBubble=review.nodes.get('liveList').children[0].children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率35%。');assert.match(checkBubble.children[2].textContent,/校閲案：駆出率53%/);assert(!checkBubble.children[2].hidden);
+const infoButton=review.nodes.get('liveList').children[0].children[1];
+assert(!infoButton.disabled);infoButton.onclick();assert(review.nodes.get('liveInfo').open);
+assert.equal(review.nodes.get('liveInfoRaw').textContent,'駆出率35%。');
+assert.equal(review.nodes.get('liveInfoCorrected').textContent,'駆出率53%。');
+assert.equal(review.nodes.get('liveInfoTransfer').textContent,'駆出率35%。');
+assert.match(review.nodes.get('liveInfoRoute').textContent,/Jev → 6.2 Sol/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/自然さ 0\.91（基準 0\.85 以上）/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/誤認識疑い 0\.72（基準 0\.6 以下）/);
+assert.match(review.nodes.get('liveInfoRoute').textContent,/閾値を満たさず/);
+assert.equal(review.sendCalls.length,1);assert.equal(review.proofCalls.length,1);assert(!review.nodes.get('ask').open);
+review.nodes.get('closeLiveInfo').onclick();assert(!review.nodes.get('liveInfo').open);assert.equal(review.nodes.get('liveInfoRaw').textContent,'');
 checkBubble.onclick();assert(review.nodes.get('ask').open);review.nodes.get('no').onclick();await flushTick();assert.equal(review.sendCalls.length,1);assert.equal(review.app.getRows()[0].state,'sent');
 // Auto off retains editable candidate, numeric warning and manual transmission path.
 review.nodes.get('liveAuto').onclick();assert(!review.app.state().liveArmed);
@@ -663,7 +676,7 @@ v=await simulate(['AUTO_READY|123459|3','HID_STOP|123459|1']);assert(!v.ok&&v.hi
 // text editing, or auto-send activation. Block overlapping/manual double taps.
 const replay=heldMock();await flushTick();replay.app.setWorkflow(true);replay.app.arm();
 await replay.app.holdStart();replay.tick();const replayFirst=replay.app.holdStop();await flushTick();await replay.result('架空の履歴。');await replayFirst;await flushTick();
-const bubble=replay.nodes.get('liveList').children[0];assert(!bubble.disabled);
+const bubble=replay.nodes.get('liveList').children[0].children[0];assert(!bubble.disabled);
 replay.nodes.get('liveAuto').onclick();assert(!replay.app.state().liveArmed);
 replay.delaySend();bubble.onclick();await flushTick();
 assert.deepEqual(replay.sendCalls,['架空の履歴。','架空の履歴。']);assert(bubble.disabled);assert(replay.nodes.get('start').disabled);
@@ -714,7 +727,7 @@ assert(gesture.app.state().recording);assert.equal(gesture.uploads.length,0);
 gesture.tick();mic.onpointerdown(evt(350,2));gesture.winEvents.get('pointerup')(evt(350,2));await flushTick();
 assert(!gesture.app.state().recording);assert(!gesture.app.state().locked);assert.equal(gesture.uploads.length,1);assert(!gesture.nodes.get('liveDraft').hidden);
 await gesture.result('長押し録音です。');await flushTick();assert.deepEqual(gesture.sendCalls,['長押し録音です。']);assert(gesture.nodes.get('liveDraft').hidden);
-assert.equal(gesture.nodes.get('liveList').children[0].children[1].textContent,'✓');
+assert.equal(gesture.nodes.get('liveList').children[0].children[0].children[1].textContent,'✓');
 mic.onpointerdown(evt(350,3));await flushTick();gesture.tick();gesture.winEvents.get('pointerup')(evt(350,3));await flushTick();
 assert.equal(gesture.uploads.length,2);await gesture.result('通常の録音です。');await flushTick();assert.equal(gesture.sendCalls.length,2);
 mic.onpointerdown(evt(350,4));await flushTick();gesture.tick();gesture.winEvents.get('pointermove')(evt(280,4));gesture.winEvents.get('pointercancel')(evt(280,4));await flushTick();

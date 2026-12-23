@@ -93,12 +93,13 @@ const JEV_EVAL_CASES=Object.freeze([
 ]);
 export function hasJevKey(env){return typeof env.TYPESAFE_API_KEY==='string'&&env.TYPESAFE_API_KEY.trim().length>0}
 function validProbability(value){return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=1?value:NaN}
+function gateThresholds(provider){return provider==='jev'?{minNatural:.85,maxSuspect:.60}:{minNatural:.98,maxSuspect:.02}}
 function decideGate(natural,suspect,provider='luna'){
  if(!Number.isFinite(natural)||!Number.isFinite(suspect))return 'unavailable';
  // Jev and Luna have different score distributions. The Jev trial threshold
  // was checked against the fixed 16 synthetic snippets, NOT clinical accuracy.
  // Keep the conservative Luna threshold until separately evaluated.
- const [minNatural,maxSuspect]=provider==='jev'?[.85,.60]:[.98,.02];
+ const {minNatural,maxSuspect}=gateThresholds(provider);
  return natural>=minNatural&&suspect<=maxSuspect?'passed':'uncertain';
 }
 // Diagnostic exception text is restricted to a fixed synthetic request only.
@@ -159,7 +160,8 @@ async function judgeTranscript(req,env,id,target,reference,following){
   const p=name=>{const a=Array.isArray(d.answers)?d.answers.filter(x=>x?.name===name):[];return a.length===1&&a[0].type==='predicate'&&Number.isFinite(a[0].probability)&&a[0].probability>=0&&a[0].probability<=1?a[0].probability:NaN};
   // Model probabilities are not measurements of clinical accuracy. The
   // conservative initial thresholds must be evaluated on synthetic examples.
-  return {status:d.model==='gpt-6-luna'?decideGate(p('natural'),p('suspect')):'unavailable',cost};
+  const natural=p('natural'),suspect=p('suspect'),status=d.model==='gpt-6-luna'?decideGate(natural,suspect):'unavailable';
+  return status==='unavailable'?{status,cost}:{status,natural,suspect,cost};
  }catch{return {status:'unavailable',cost}}
 }
 // Internal API implementation: called only after the dedicated Worker verifies the session.
@@ -229,12 +231,15 @@ export async function handleApi(req,env,user){
  const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user))),x=>x.toString(16).padStart(2,'0')).join('');
  let decisionCost=0,route=autoRoute&&clinical?'sol-review':undefined;
  const judge=route?(jevRoute?'jev':'luna'):undefined;
- let judgeStatus=route?'skipped':undefined,judgeMs=0,judgeFailure,judgeHttpStatus;
+ let judgeStatus=route?'skipped':undefined,judgeMs,judgeFailure,judgeHttpStatus,judgeScores;
+ const judgeThresholds=judge?gateThresholds(judge):undefined;
+ const judgeDetails=()=>({judge,judgeStatus,judgeMs,judgeFailure,judgeHttpStatus,judgeScores,judgeThresholds,...(judgeStatus==='skipped'?{judgeSkipReason:/【要確認|要確認[：:]|[?？�]/.test(b.text)?'uncertainty_marker':'numeric_gate'}:{})});
  if(autoRoute&&clinical&&canFastCheck(b.text,jevRoute)){
   const started=Date.now();
   const decision=jevRoute?await judgeJev(req,env,b.text,proofContext,proofFollowing):await judgeTranscript(req,env,id,b.text,proofContext,proofFollowing);
   decisionCost=decision.cost;judgeStatus=decision.status;judgeFailure=decision.failure;judgeHttpStatus=decision.httpStatus;judgeMs=Math.max(0,Date.now()-started);
-  if(judgeStatus==='passed')return json({text:b.text,model:jevRoute?JEV_MODEL:'gpt-6-luna',route:'fast-pass',judge,judgeStatus,judgeMs,cost:decisionCost});
+  if(Number.isFinite(decision.natural)&&Number.isFinite(decision.suspect))judgeScores={natural:decision.natural,suspect:decision.suspect};
+  if(judgeStatus==='passed')return json({text:b.text,model:jevRoute?JEV_MODEL:'gpt-6-luna',route:'fast-pass',...judgeDetails(),cost:decisionCost});
  }
  if(req.signal.aborted)return json({error:'校閲を中止しました'},499);
  const r=await fetch('https://api.openai.com/v1/'+(proof||referral?'responses':'realtime/client_secrets'),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+env.OPENAI_API_KEY,'OpenAI-Safety-Identifier':id},body:JSON.stringify(body),signal:upstreamSignal(req,referral?60000:proofModel==='gpt-6.2-sol'&&proof?30000:18000)});
@@ -243,7 +248,7 @@ export async function handleApi(req,env,user){
  if(!proof&&!referral&&d.value)return json({value:d.value});
  if((proof||referral)&&d.status==='completed'){
  const text=d.output.flatMap(i=>i.content||[]).filter(i=>i.type==='output_text').map(i=>i.text).join('').trim();
- if(text){const [inputRate,outputRate]=proofModel==='gpt-6.2-sol'?[2,10]:proofModel==='gpt-5.4'?[2.5,15]:[.75,4.5];return json({text:normalizeMedicalUnits(referral?text:normalizeNoteEndings(text)),model:proofModel,...(route?{route,judge,judgeStatus,judgeMs,judgeFailure,judgeHttpStatus}:{}),cost:decisionCost+(d.usage.input_tokens*inputRate+d.usage.output_tokens*outputRate)/1e6});}
+ if(text){const [inputRate,outputRate]=proofModel==='gpt-6.2-sol'?[2,10]:proofModel==='gpt-5.4'?[2.5,15]:[.75,4.5];return json({text:normalizeMedicalUnits(referral?text:normalizeNoteEndings(text)),model:proofModel,...(route?{route,...judgeDetails()}:{}),cost:decisionCost+(d.usage.input_tokens*inputRate+d.usage.output_tokens*outputRate)/1e6});}
  }
  return json({error:'処理が完了しませんでした'},502);
  }catch{return json({error:'接続に失敗しました。再試行してください。'},502)}
@@ -349,7 +354,11 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #livePanel{display:flex;flex:1 1 0;min-height:112px;flex-direction:column;padding:4px 2px 0;gap:7px;overflow:hidden;border:0;background:transparent;box-shadow:none}
 #liveThread{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:7px 2px 5px}
 #liveList{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
-.live-bubble{position:relative;display:block;text-align:left;font-weight:500;width:fit-content;max-width:91%;padding:11px 14px;background:#fff;border:1px solid #dfe5e1;border-radius:17px 17px 5px 17px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.6;flex-shrink:0;animation:live-rise .22s ease-out;color:#192c34}
+.live-row{display:flex;align-items:flex-end;gap:3px;max-width:97%;flex-shrink:0;min-width:0}
+.live-info{flex:0 0 34px;width:34px;height:36px;display:grid;place-items:center;border:0;background:transparent;color:#607a71;border-radius:50%;font-size:20px;padding:0;line-height:1;cursor:pointer}
+.live-info:active{background:#dceae2}.live-info:focus-visible{outline:2px solid #27815f}
+#liveInfo .info-section{margin-top:14px}#liveInfo .info-label{display:block;font-size:12px;font-weight:600;color:#627570;margin-bottom:5px}#liveInfo .info-value{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.65;margin:0}#liveInfo #liveInfoRoute{font-size:13px;line-height:1.7}#liveInfo .row{justify-content:space-between}
+.live-bubble{position:relative;display:block;text-align:left;font-weight:500;width:fit-content;min-width:0;max-width:calc(100% - 37px);padding:11px 14px;background:#fff;border:1px solid #dfe5e1;border-radius:17px 17px 5px 17px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.6;flex-shrink:0;animation:live-rise .22s ease-out;color:#192c34}
 .live-bubble:disabled{opacity:1;cursor:default}.live-bubble:not(:disabled){cursor:pointer}.live-bubble:not(:disabled):active{background:#cfe9dc}
 .live-bubble>span{display:block}
 .live-bubble small{display:block;text-align:right;font-size:11px;line-height:1.25;color:#788780;margin-top:5px}
@@ -522,6 +531,12 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 </footer>
 <a id="blue" hidden>Bluefyで開く ↗</a>
 </main>
+<dialog id="liveInfo" aria-labelledby="liveInfoTitle"><div class="row"><h2 id="liveInfoTitle">認識・校閲の詳細</h2><button id="closeLiveInfo" class="icon" type="button" aria-label="閉じる">✕</button></div>
+<section class="info-section"><span class="info-label">認識原文（発話全体）</span><p class="info-value" id="liveInfoRaw"></p></section>
+<section class="info-section"><span class="info-label">校閲結果（発話全体）</span><p class="info-value" id="liveInfoCorrected"></p></section>
+<section class="info-section"><span class="info-label" id="liveInfoTransferLabel">PC送信</span><p class="info-value" id="liveInfoTransfer"></p></section>
+<section class="info-section"><span class="info-label">処理経路・判定スコア</span><p class="info-value" id="liveInfoRoute"></p></section>
+<p class="mini">判定スコアは医学的な正しさや音声認識の確信度を保証するものではありません。</p></dialog>
 <dialog id="history" aria-labelledby="historyTitle"><div class="row"><h2 id="historyTitle">送信履歴</h2><button id="clearHistory" class="action">全削除</button><button id="closeHistory" class="icon" aria-label="閉じる">✕</button></div><p class="mini">タップで再送</p><div id="historyList" class="history-list"></div></dialog>
 <dialog id="devices" aria-labelledby="deviceTitle">
 <div class="row"><h2 id="deviceTitle">Bluetooth接続</h2><button id="closeDevices" class="icon" aria-label="閉じる">✕</button></div>
@@ -1172,11 +1187,11 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
       if(!p?.text?.trim())return {issue:'校閲失敗'};
       const candidate=p.text.trim(),uncertain=!!p.uncertain||/【要確認|要確認[：:]/.test(candidate);
       const issue=p.warning?'数値・単位の相違・要確認':p.meaningWarning?'医学的意味の変更・要確認':uncertain?'医学用語・内容の要確認':'';
-      return {text:candidate,issue,warning:p.warning||null,protectedChange:!!p.warning||!!p.meaningWarning,fastPass:p.fastPass===true,routeNote:p.routeNote};
+      return {text:candidate,issue,warning:p.warning||null,protectedChange:!!p.warning||!!p.meaningWarning,fastPass:p.fastPass===true,routeNote:p.routeNote,diagnostics:p.diagnostics};
      }catch{return {issue:'校閲失敗'}}
     }).then(p=>{
      if(reviewController===request)reviewController=null;checking=false;if(closed)return;
-     v.reviewed=true;
+     v.reviewed=true;v.reviewInfo={raw,corrected:p.text??null,diagnostics:p.diagnostics||[],issue:p.issue||'',routeNote:p.routeNote||''};
      if(p.issue){
       v.reviewRequired=true;v.warning=p.warning||null;v.original=raw;
       if(p.text){v.final=p.text;v.note=p.issue+' · 校閲案'+(p.routeNote?' · '+p.routeNote:'')}
@@ -1196,9 +1211,9 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
    // Use the recognition original, not an unconfirmed AI proposal, as context.
    if(v.final){previous.push((v.original||v.final).slice(-360));if(previous.length>3)previous.shift()}
    // Keep flagged multi-sentence utterances together and retain the original.
-   if(v.reviewRequired){rows.push({id:v.id+':0',text:v.final,state:auto&&sendFlagged?'queued':'unsent',note:v.note,reviewRequired:true,original:v.original,warning:v.warning,autoText:v.autoText});continue}
+   if(v.reviewRequired){rows.push({id:v.id+':0',text:v.final,state:auto&&sendFlagged?'queued':'unsent',note:v.note,reviewRequired:true,original:v.original,warning:v.warning,autoText:v.autoText,reviewInfo:v.reviewInfo});continue}
    const sentences=splitLiveSentences(format(v.final));
-   for(let i=0;i<sentences.length;i++)rows.push({id:v.id+':'+i,text:sentences[i],state:auto?'queued':'unsent',note:v.note||''});
+   for(let i=0;i<sentences.length;i++)rows.push({id:v.id+':'+i,text:sentences[i],state:auto?'queued':'unsent',note:v.note||'',reviewInfo:v.reviewInfo||{raw:v.final,corrected:null,diagnostics:[]}});
   }
   retainUnordered();notify();void pump();
  }
@@ -1264,14 +1279,47 @@ async function replayLive(row){
  if(!ok)liveStopAuto('入力結果が不明です。PCを確認してください。自動再送はしません');
  update();
 }
+function clearLiveInfo(){
+ const d=$('liveInfo');if(d.open)d.close();
+ for(const id of ['liveInfoRaw','liveInfoCorrected','liveInfoTransfer','liveInfoRoute'])$(id).textContent='';
+}
+$('closeLiveInfo').onclick=clearLiveInfo;
+$('liveInfo').onclose=()=>{if(!$('liveInfo').open)clearLiveInfo()};
+$('liveInfo').oncancel=e=>{e.preventDefault();clearLiveInfo()};
+function showLiveInfo(row){
+ if(!liveRows.includes(row)||$('liveInfo').open)return;
+ const info=row.reviewInfo||{raw:row.original||row.text,corrected:null,diagnostics:[]};
+ $('liveInfoRaw').textContent=info.raw||'認識結果なし';
+ $('liveInfoCorrected').textContent=info.corrected??(row.state==='failed'?'認識未確定':info.issue?'校閲結果なし':'AI校閲なし');
+ const sent=row.state==='sent',unknown=row.state==='unknown'||row.state==='unverified';
+ $('liveInfoTransferLabel').textContent=sent?'PCへ送信済み（この履歴）':unknown?'送信結果・順序未確認（この履歴）':'送信状態（この履歴）';
+ $('liveInfoTransfer').textContent=sent?(row.autoText??row.text):unknown?'結果はPCで確認してください。\n'+(row.autoText??row.text):(row.state==='moved'?'テキストへ移動済み：':row.state==='sending'?'送信処理中：':row.state==='queued'?'送信待ち：':'未送信・入力候補：')+'\n'+row.text;
+ const score=n=>Number.isFinite(n)?String(n):'未取得';
+ const lines=(info.diagnostics||[]).map((d,i,a)=>{
+  const name=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
+  const reason=d.judgeStatus==='passed'?'閾値を通過':d.judgeStatus==='uncertain'?'閾値を満たさず':d.judgeStatus==='unavailable'?'判定失敗'+(d.judge==='jev'?'（'+jevFailureLabel(d.judgeFailure,d.judgeHttpStatus)+'）':''):d.judgeStatus==='skipped'?'判定省略'+(d.judgeSkipReason==='uncertainty_marker'?'（不確実性の記号あり）':d.judgeSkipReason==='numeric_gate'?'（数値を含む）':''):'';
+  const result=[(a.length>1?'区間 '+(i+1)+'：':'')+(d.routeNote||proofModelLabel(d.model)+' 校閲')];
+  if(name&&reason)result.push(name+'：'+reason);
+  if(name&&d.judgeStatus!=='skipped'){
+   result.push('自然さ '+score(d.judgeScores?.natural)+(d.judgeThresholds?'（基準 '+score(d.judgeThresholds.minNatural)+' 以上）':''));
+   result.push('誤認識疑い '+score(d.judgeScores?.suspect)+(d.judgeThresholds?'（基準 '+score(d.judgeThresholds.maxSuspect)+' 以下）':''));
+  }
+  if(Number.isFinite(d.judgeMs)&&d.judgeStatus!=='skipped')result.push('判定 '+(d.judgeMs/1000).toFixed(2)+' 秒');
+  if(Number.isFinite(d.elapsedMs))result.push('校閲処理 '+(d.elapsedMs/1000).toFixed(2)+' 秒');
+  return result.join('\n')
+ });
+ $('liveInfoRoute').textContent=lines.length?lines.join('\n\n'):(info.issue||info.routeNote||row.note||'AI判定なし');
+ $('liveInfo').showModal()
+}
 function renderLive(){
  const list=$('liveList'),thread=$('liveThread'),nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<72,prev=list.childElementCount;
  // Stable keys preserve the existing bubbles; only state labels change.
  const shown=liveRows,existing=new Map([...list.children].map(node=>[node.dataset.key,node]));
  const labels={queued:'送信待ち',sending:'入力中',sent:'入力処理済み',unsent:'未送信',unknown:'結果不明 · PCを確認',failed:'未確定 · 要確認',unverified:'順序未確認',moved:'テキストへ移動済み'};
  for(const row of shown){
-  let node=existing.get(row.id);
-  if(!node){node=document.createElement('button');node.type='button';node.dataset.key=row.id;node.className='live-bubble';const body=document.createElement('span'),state=document.createElement('small'),original=document.createElement('small');original.className='live-original';node.append(body,state,original);node.onclick=()=>void replayLive(row);list.appendChild(node)}
+  let wrapper=existing.get(row.id);
+  if(!wrapper){wrapper=document.createElement('div');wrapper.className='live-row';wrapper.dataset.key=row.id;const node=document.createElement('button');node.type='button';node.className='live-bubble';const body=document.createElement('span'),state=document.createElement('small'),original=document.createElement('small');original.className='live-original';node.append(body,state,original);node.onclick=()=>void replayLive(row);const info=document.createElement('button');info.type='button';info.className='live-info';info.textContent='ⓘ';info.setAttribute('aria-label','認識・校閲の詳細');info.title='認識・校閲の詳細';info.onclick=()=>showLiveInfo(row);wrapper.append(node,info);list.appendChild(wrapper)}
+  const node=wrapper.children[0];
   const sentOriginal=row.state==='sent'&&typeof row.autoText==='string'&&row.autoText!==row.text;
   const shownText=sentOriginal?row.autoText:row.text;
   node.children[0].textContent=shownText;
@@ -1348,7 +1396,7 @@ $('liveClear').onclick=async()=>{
  if($('liveClear').disabled)return;
  if(!await confirmUI('リアルタイム履歴を消去','未送信・結果不明の文も消去します。','消去'))return;
  if($('liveClear').disabled)return;
- liveRows.length=0;liveSession?.close();liveSession=null;renderLive()
+ clearLiveInfo();liveRows.length=0;liveSession?.close();liveSession=null;renderLive()
 };
 
 $('encoding').value=settings.encoding;$('speed').value=String([0,1,2,3].includes(Number(settings.speed))?settings.speed:3);showCost();update();
@@ -1497,7 +1545,8 @@ async function proof(s,context='',clinical=false,signal,following=''){
  const fastPass=d.route==='fast-pass',routed=d.route==='sol-review';
  const routeNote=judgeName?(fastPass?judgeName+' 高速判定済':routed?(d.judgeStatus==='skipped'?'6.2 Sol 直接校閲':judgeName+(d.judgeStatus==='unavailable'?' 判定失敗'+(judgeName==='Jev'?'（'+jevFailureLabel(d.judgeFailure,d.judgeHttpStatus)+'）':'')+' → ':' → ')+'6.2 Sol 校閲済'):''):'';
  $('latency').textContent=(routeNote||proofModelLabel(d.model)+(fastPass?' 高速判定':' 校閲'))+' '+((performance.now()-t)/1000).toFixed(2)+'秒'+(judgeName&&d.judgeStatus!=='skipped'&&Number.isFinite(d.judgeMs)?'（判定 '+(d.judgeMs/1000).toFixed(2)+'秒）':'');
- return {text:d.text,warning,fastPass,routeNote,...(clinical?{uncertain:/【要確認|要確認[：:]/.test(d.text),meaningWarning:clinicalMeaningReview(s,d.text)}:{})}
+ const diagnostics=[{model:d.model,route:d.route,routeNote,judge:d.judge,judgeStatus:d.judgeStatus,judgeScores:d.judgeScores,judgeThresholds:d.judgeThresholds,judgeMs:d.judgeMs,judgeFailure:d.judgeFailure,judgeHttpStatus:d.judgeHttpStatus,judgeSkipReason:d.judgeSkipReason,elapsedMs:Math.max(0,performance.now()-t)}];
+ return {text:d.text,warning,fastPass,routeNote,diagnostics,...(clinical?{uncertain:/【要確認|要確認[：:]/.test(d.text),meaningWarning:clinicalMeaningReview(s,d.text)}:{})}
 }
 async function proofDocument(raw,clinical=false,signal,prior='',following=''){
  if(signal?.aborted)throw Error('校閲を中止しました');
@@ -1508,17 +1557,17 @@ async function proofDocument(raw,clinical=false,signal,prior='',following=''){
   if(!b)throw Error('600字を超える未区切りの文章には句読点または改行を追加してください。');
   blocks.push(b.raw);remaining=remaining.slice(b.raw.length)
  }
- let text='',context=clinical?prior.slice(-360):'',warnings=[],uncertain=false,meaningWarning=false,fastPass=true;
+ let text='',context=clinical?prior.slice(-360):'',warnings=[],diagnostics=[],uncertain=false,meaningWarning=false,fastPass=true;
  const contextLimit=clinical?360:180;
  for(let i=0;i<blocks.length;i++){const block=blocks[i];
   if(signal?.aborted||(clinical&&document.hidden))throw Error('追加の校閲を停止しました');
   if(!block.trim()){text+=block;context=(context+block).slice(-contextLimit);continue}
-  const p=await proof(block,context,clinical,signal,clinical?(blocks[i+1]||following).slice(0,180):'');if(p.warning)warnings.push(p.warning);uncertain||=!!p.uncertain;meaningWarning||=!!p.meaningWarning;fastPass&&=p.fastPass===true;
+  const p=await proof(block,context,clinical,signal,clinical?(blocks[i+1]||following).slice(0,180):'');if(p.diagnostics)diagnostics.push(...p.diagnostics);if(p.warning)warnings.push(p.warning);uncertain||=!!p.uncertain;meaningWarning||=!!p.meaningWarning;fastPass&&=p.fastPass===true;
   const leading=block.match(/^\s*/)[0],trailing=block.match(/\s*$/)[0];
   const corrected=leading+p.text.trim()+trailing;text+=corrected;context=(context+(clinical?'\n':'')+(p.warning||p.uncertain||p.meaningWarning?block:corrected)).slice(-contextLimit);
  }
  const warning=numericReview(raw,text)||(warnings.length?{before:warnings.map(w=>w.before).join('、'),after:warnings.map(w=>w.after).join('、')}:null);
- return {text,warning,fastPass,...(clinical?{uncertain,meaningWarning}:{})}
+ return {text,warning,fastPass,diagnostics,...(clinical?{uncertain,meaningWarning}:{})}
 }
 $('proof').onclick=async()=>{
  if($('proof').disabled||!enabled||!field.value.trim())return;
@@ -2506,5 +2555,5 @@ $('cancelSend').onclick=()=>{if(writing){stopAfterBlock=true;$('cancelSend').dis
 $('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),true,{clear:true})};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
 window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
-window.addEventListener('pagehide',()=>{if(liveMode){liveStopAuto();liveSession?.close();liveRows.length=0;}stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
+window.addEventListener('pagehide',()=>{clearLiveInfo();if(liveMode)liveStopAuto();liveSession?.close();liveRows.length=0;stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
 </script></body></html>`;
