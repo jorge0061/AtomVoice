@@ -78,6 +78,14 @@ let redirectDiagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(rout
 let diagnostic=await runRoute({},'/judge-test',jevEnv);
 assert.equal(routeCalls.length,1);assert.equal(diagnostic.status,'passed');assert.equal(diagnostic.natural,.99);assert.equal(diagnostic.suspect,.01);
 assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});
+for(let caseId=1;caseId<=16;caseId++){
+ const sample=await runRoute({caseId},'/judge-test',jevEnv);
+ assert.equal(routeCalls.length,1);assert.equal(sample.caseId,caseId);assert.equal(sample.expected,caseId%2?'clean':'review');
+ assert.equal(JSON.parse(routeCalls[0].body.state).target,sample.target);
+}
+for(const bad of [{caseId:0},{caseId:17},{caseId:'1'},{caseId:1,text:'arbitrary'}]){
+ const rejected=await runRoute(bad,'/judge-test',jevEnv);assert.equal(routeCalls.length,0);assert.match(rejected.error,/定型文/);
+}
 diagnostic=await runRoute({text:'this must not leave the Worker'},'/judge-test',jevEnv);assert.equal(routeCalls.length,0);assert.match(diagnostic.error,/定型文/);
 diagnostic=await runRoute({},'/judge-test');assert.equal(routeCalls.length,0);assert.equal(diagnostic.failure,'missing_key');diagnostic=await runRoute({},'/judge-test',{TYPESAFE_API_KEY:'mock invalid key'});assert.equal(routeCalls.length,0);assert.equal(diagnostic.failure,'key_format');
 jevModel='wrong';diagnostic=await runRoute({},'/judge-test',jevEnv);assert.equal(diagnostic.failure,'model_mismatch');jevModel='jev-1.16.0';
