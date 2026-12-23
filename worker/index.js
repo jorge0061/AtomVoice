@@ -1,6 +1,6 @@
 // Independent, user-deployed API relay. No shared account, arbitrary URL proxy,
 // browser-side provider key, database, or cross-user credential storage.
-import {handleApi} from './core.js';
+import {handleApi,hasJevKey} from './core.js';
 const ALLOWED_ROUTES=new Set(['/proof','/referral','/token','/transcribe']);
 const MAX_JSON=64*1024,MAX_AUDIO=9*1024*1024,TTL=12*60*60;
 const encoder=new TextEncoder();
@@ -62,7 +62,7 @@ async function readBounded(req,max){
 export default {async fetch(req,env){
  const url=new URL(req.url);
  const origin=configuredOrigin(env.ATOM_ALLOWED_ORIGIN),requestOrigin=req.headers.get('Origin');
- if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v2. GPT-6.2 Sol (low) and Decisions auto routing enabled. Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
+ if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v2. GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
  // All data and session routes require the single configured HTTPS app origin.
  if(!origin||requestOrigin!==origin)return json({error:'接続元が許可されていません'},403);
  const ch=cors(origin);
@@ -78,7 +78,7 @@ export default {async fetch(req,env){
   const ready=typeof env.OPENAI_API_KEY==='string'&&env.OPENAI_API_KEY.trim().length>0&&allowedCode(env);
   if(url.pathname==='/status'&&req.method==='GET'){
    const valid=ready&&await verifySession(req,env,origin,url.origin);
-   return response({protocol:1,enabled:!!valid,configured:ready,needsLogin:ready&&!valid,...(valid?{proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto']}:{})});
+   return response({protocol:1,enabled:!!valid,configured:ready,needsLogin:ready&&!valid,...(valid?{proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:hasJevKey(env)}:{})});
   }
   if(!ready)return response({error:'専用サーバーのシークレット設定を確認してください'},503);
   if(req.method!=='POST'||req.headers.get('X-Atom')!=='1')return response({error:'無効な操作'},403);

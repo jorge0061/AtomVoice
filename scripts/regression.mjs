@@ -13,7 +13,7 @@ const req=(p,b,origin=site)=>new Request(site+p,{method:'POST',headers:{...ident
 const get=async(p,env={})=>p==='/'?new Response(view):worker.fetch(new Request(site+p,{headers:identity}),env);
 let r=await get('/');const html=await r.text();assert.equal(r.status,200);new Function(html.split('<script>')[1].split('</script>')[0]);
 assert.deepEqual(await (await get('/status')).json(),{protocol:1,enabled:false,configured:false,needsLogin:false});
-assert.deepEqual(await (await get('/status',{OPENAI_API_KEY:'mock'})).json(),{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto']});
+assert.deepEqual(await (await get('/status',{OPENAI_API_KEY:'mock'})).json(),{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false});
 assert.equal((await worker.fetch(new Request(site+'/status'),{})).status,403);
 assert.equal((await worker.fetch(req('/proof',{text:'ABC'},'https://foreign.test'),{OPENAI_API_KEY:'mock'})).status,403);
 assert.equal((await worker.fetch(req('/proof',{text:'ABC'}),{})).status,503);
@@ -26,17 +26,21 @@ assert.equal((await worker.fetch(req('/proof',{text:'胸水中流 35%'}),env)).s
 const upgraded=await (await worker.fetch(req('/proof',{text:'胸水中流 35%',model:'gpt-5.4'}),env)).json();assert.equal(upstream.b.model,'gpt-5.4');assert.equal(upstream.b.reasoning.effort,'none');assert.match(upstream.b.instructions,/再燃なし.*再狭窄なし/);assert.match(upstream.b.instructions,/自然な医学用語.*原文のまま固定/);assert.match(upstream.b.instructions,/体言止め/);assert.equal(upstream.b.input,'胸水中流 35%');assert.equal(upgraded.cost,.0004);assert.equal(upgraded.model,'gpt-5.4');
 // New Sol and opt-in automatic routing contracts, with synthetic text only.
 const savedFetch=globalThis.fetch;
-let routeCalls=[],decisionsResult,decisionsError=false;
+let routeCalls=[],decisionsResult,decisionsError=false,jevResult,jevError=0,jevModel='jev-1.16.0';
 const natural='平素より大変お世話になっております。';
 globalThis.fetch=async(url,options)=>{
- const body=JSON.parse(options.body);routeCalls.push({url,body});
+ const body=JSON.parse(options.body);routeCalls.push({url,body,headers:options.headers,redirect:options.redirect});
+ if(url.endsWith('/systemone')){
+  if(jevError)return new Response('',{status:jevError});
+  return Response.json({model:jevModel,answers:jevResult,usage:{input_tokens:100,output_tokens:8}})
+ }
  if(url.endsWith('/decisions')){
   if(decisionsError)return new Response('',{status:503});
   return Response.json({model:'gpt-6-luna',answers:decisionsResult,usage:{input_tokens:100,output_tokens:0}})
  }
  return Response.json({status:'completed',output:[{type:'reasoning'},{content:[{type:'output_text',text:'完全房室ブロック【要確認：安全防湿ブロック】'}]}],usage:{input_tokens:100,output_tokens:10}})
 };
-const runRoute=async(body,path='/proof')=>{routeCalls=[];return await(await worker.fetch(req(path,body),env)).json()};
+const runRoute=async(body,path='/proof',extra={})=>{routeCalls=[];return await(await worker.fetch(req(path,body),{...env,...extra})).json()};
 const yesNo=(natural,suspect)=>[{type:'predicate',name:'natural',probability:natural},{type:'predicate',name:'suspect',probability:suspect}];
 decisionsResult=yesNo(.99,.01);
 let routed=await runRoute({text:natural,model:'gpt-6.2-sol',clinical:true});
@@ -52,7 +56,31 @@ decisionsResult=yesNo(.99,.01);for(const body of [{text:'脈拍35回',clinical:t
  routed=await runRoute({...body,model:'auto'});assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
 }
 routed=await runRoute({text:'心不全入院',model:'auto'},'/referral');assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');assert.equal(routeCalls[0].body.reasoning.effort,'low');
+// Jev uses the exact same gate with a separately scoped credential, and
+// never sends text to TypeSafe unless explicitly selected for voice review.
+const jevEnv={TYPESAFE_API_KEY:'mock-jev-test-key'};
+const nouls=(natural,suspect)=>({natural:{type:'noul',noul:natural},suspect:{type:'noul',noul:suspect}});
+jevResult=nouls(.99,.01);
+routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);
+assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].url,'https://api.typesafe.ai/v1/systemone');
+assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'error');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
+assert.equal(routeCalls[0].body.model,'jev-1.16.0');assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});assert.equal(routeCalls[0].body.questions.natural.type,'noul');
+assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert(Math.abs(routed.cost-.0000042)<1e-12);
+for(const answers of [nouls(.6,.3),nouls(.99,.03),nouls(.97,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
+ jevResult=answers;routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
+ assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);
+}
+jevResult=nouls(.99,.01);jevModel='wrong';routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.judgeStatus,'unavailable');jevModel='jev-1.16.0';
+for(const status of [401,402,429,503]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable')}jevError=0;
+for(const body of [{text:'脈拍35回',clinical:true},{text:'【要確認：不明】',clinical:true},{text:natural}]){
+ routed=await runRoute({...body,model:'auto-jev'},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);assert.equal(routeCalls[0].body.model,'gpt-6.2-sol');
+}
+routed=await runRoute({text:natural,model:'auto-jev',clinical:true});assert.equal(routeCalls.length,0);assert.match(routed.error,/TYPESAFE_API_KEY/);
+routed=await runRoute({text:natural,model:'auto-jev'},'/referral');assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/responses$/);
+decisionsResult=yesNo(.99,.01);routed=await runRoute({text:natural,model:'auto',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,1);assert.match(routeCalls[0].url,/decisions$/);assert.equal(routeCalls[0].headers.Authorization,'Bearer mock');assert.equal(routed.judge,'luna');
+const jsStatus=await(await get('/status',{...env,...jevEnv})).json();assert.equal(jsStatus.jevConfigured,true);assert(!JSON.stringify(jsStatus).includes(jevEnv.TYPESAFE_API_KEY));
 globalThis.fetch=savedFetch;
+console.log('Jev: separately scoped key, selected-only transfer, exact raw pass, conservative fallback, billing errors, no-key guard and identical thresholds passed.');
 console.log('Sol + Decisions: strict probability gate, exact raw preservation, ambiguity and error fallback, numeric bypass, referral/manual control and cost checks passed.');
 await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
 assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');
@@ -185,7 +213,7 @@ let prefs=storage({speed:0,terms:'PCI',nativeVersion:1});
 assert.equal(restore(prefs).speed,3);assert.equal(restore(prefs).terms,'PCI');
 assert.equal(restore(storage({speed:1,speedDefaultVersion:1})).speed,1);
 assert.equal(restore(storage({})).speed,3);
-for(const proofModel of ['gpt-6.2-sol','auto'])assert.equal(restore(storage({proofModel,nativeVersion:1,speedDefaultVersion:1})).proofModel,proofModel);
+for(const proofModel of ['gpt-6.2-sol','auto','auto-jev'])assert.equal(restore(storage({proofModel,nativeVersion:1,speedDefaultVersion:1})).proofModel,proofModel);
 const sendClick=client.slice(client.indexOf("$('send').onclick=()=>"),client.indexOf("document.addEventListener('visibilitychange'"));
 for(const autoMode of [false,true]){
  let calls=[];const btn={disabled:false};
@@ -444,7 +472,7 @@ function heldMock(saved={care:false,nativeVersion:1,speedDefaultVersion:1},realt
  const nav={bluetooth:{},mediaDevices:{getUserMedia:async()=>{if(micGate)await micGate;const track={stopped:false,stop(){this.stopped=true},clone(){const t={enabled:true,stopped:false,stop(){this.stopped=true}};clones.push(t);return t}};tracks.push(track);return {getTracks:()=>[track],getAudioTracks:()=>[track]}}}};
  const fakeFetch=async(path,opts)=>{
   if(path.startsWith(workerURL+'/'))path=new URL(path).pathname;
-  if(path==='/status')return Response.json({protocol:1,enabled:true,...(saved?.testSupportsSol?{proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto']}: {})});
+  if(path==='/status')return Response.json({protocol:1,enabled:true,...(saved?.testSupportsSol?{proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false}: {})});
   if(path==='/proof'){proofCalls.push(JSON.parse(opts.body));if(proofResponse)return Response.json(proofResponse);return new Promise(resolve=>proofGates.push(resolve))}
   if(path==='/referral'){referralCalls.push(JSON.parse(opts.body));return new Promise(resolve=>referralGates.push(resolve))}
   if(path==='/token'){tokenCalls++;if(tokenGate)await tokenGate;return Response.json({value:'fake-token'})}
@@ -786,7 +814,8 @@ cfg.nodes.get('pause').value='1000';cfg.nodes.get('pause').onchange();
 assert.equal(cfg.app.getPrefs().idleStop,20);cfg.nodes.get('idleStop').value='45';cfg.nodes.get('idleStop').onchange();
 cfg.nodes.get('proofModel').value='gpt-5.4-mini';cfg.nodes.get('proofModel').onchange();
 cfg.nodes.get('terms').value='LVEF、PCI';cfg.nodes.get('terms').oninput();
-for(const model of ['gpt-6.2-sol','auto','gpt-5.4-mini']){cfg.nodes.get('proofModel').value=model;cfg.nodes.get('proofModel').onchange();assert.equal(cfg.app.getPrefs().proofModel,model);assert.equal(cfg.nodes.get('proofModelHelp').hidden,model==='gpt-5.4-mini')}
+for(const model of ['gpt-6.2-sol','auto','auto-jev','gpt-5.4-mini']){cfg.nodes.get('proofModel').value=model;cfg.nodes.get('proofModel').onchange();assert.equal(cfg.app.getPrefs().proofModel,model);assert.equal(cfg.nodes.get('proofModelHelp').hidden,model==='gpt-5.4-mini')}
+cfg.nodes.get('proofModel').value='auto-jev';cfg.nodes.get('proofModel').onchange();assert.match(cfg.nodes.get('proofModelHelp').textContent,/更新が必要/);cfg.nodes.get('proofModel').value='gpt-5.4-mini';cfg.nodes.get('proofModel').onchange();
 const savedCfg=JSON.parse(cfg.prefsStorage.value);assert.equal(savedCfg.recordMode,'continuous');assert.equal(savedCfg.holdProof,true);assert.equal(savedCfg.proofModel,'gpt-5.4-mini');assert.equal(savedCfg.pause,1000);assert.equal(savedCfg.idleStop,45);assert.equal(savedCfg.delay,'medium');assert.equal(savedCfg.terms,'LVEF、PCI');
 cfg.nodes.get('save').onclick();assert(!cfg.nodes.get('settings').open);cfg.app.setWorkflow(true);
 assert(!cfg.app.usesHold());assert.equal(cfg.nodes.get('liveProof').getAttribute('aria-pressed'),'true');
@@ -1055,7 +1084,7 @@ otaLayout.disconnect();assert(updateJump.hidden&&updateButton.hidden);
 console.log('Settings layout: default collapsed setup, install priority, pending confirmation, busy controls and completion feedback passed.');
 const connectionSource=client.slice(client.indexOf('function renderConnection(){'),client.indexOf('async function requestConnection('));
 const cNodes=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],fakeNode()]));
-const connectionLayout=new Function('$',`let settings={proofModel:'gpt-5.4'},serverSupportsSol=false,serverSupportsAuto=false,enabled=false,current=false,connectionBusy=false,savedAccessCode='',serverURL='',serverToken='',otaBusy=false,writing=false,recording=false,starting=false,finishing=false,pending=0,scheduler={busy:false},liveWorkPending=()=>false,connectionCurrent=()=>current;`+connectionSource+`;return (e,c,s,u,b=false)=>{enabled=e;current=c;savedAccessCode=s?'fixture-code':'';serverURL=u?'https://example.workers.dev':'';serverToken=c?'fixture-token':'';connectionBusy=b;renderConnection()}`)(id=>cNodes.get(id));
+const connectionLayout=new Function('$',`let settings={proofModel:'gpt-5.4'},serverSupportsSol=false,serverSupportsAuto=false,serverSupportsJev=false,jevConfigured=false,enabled=false,current=false,connectionBusy=false,savedAccessCode='',serverURL='',serverToken='',otaBusy=false,writing=false,recording=false,starting=false,finishing=false,pending=0,scheduler={busy:false},liveWorkPending=()=>false,connectionCurrent=()=>current;`+connectionSource+`;return (e,c,s,u,b=false)=>{enabled=e;current=c;savedAccessCode=s?'fixture-code':'';serverURL=u?'https://example.workers.dev':'';serverToken=c?'fixture-token':'';connectionBusy=b;renderConnection()}`)(id=>cNodes.get(id));
 for(const [e,c,s,u,b,wanted] of [[false,false,false,false,false,'未設定'],[true,true,true,true,false,'接続済み'],[true,false,true,true,false,'自動再接続'],[false,false,true,true,false,'再接続が必要'],[false,false,true,true,true,'確認中…']]){
  connectionLayout(e,c,s,u,b);assert.equal(cNodes.get('apiState').textContent,wanted);
  assert(!cNodes.get('apiState').textContent.includes('fixture'));

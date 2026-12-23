@@ -6,6 +6,7 @@
 <section><h2>1. OpenAI APIを用意する</h2><p><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI PlatformのAPIキー</a>から専用プロジェクトのキーを発行し、API利用の支払い設定を行います。APIキーは次のCloudflare設定にのみ登録してください。</p></section>
 <section><h2>2. 専用サーバーを作る</h2><p><!-- DEPLOY_GUIDE --></p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflareダッシュボード</a>のWorkers &amp; Pagesから、作成したWorkerの設定を開き、Variables and Secretsで以下を登録します。</p>
 <label>OPENAI_API_KEY（Secret）</label><p class="small">手順1のAPIキー。ここでは入力しません。</p>
+<label>TYPESAFE_API_KEY（任意のSecret）</label><p class="small">Jevの高速判定を使う場合のみ、<a href="https://console.typesafe.ai/" target="_blank" rel="noopener noreferrer">TypeSafe AI</a>でAPIキーを発行し、同サービスのZero Data Retentionを有効化してCloudflareに登録します。ここには入力しません。</p>
 <label for="code">ATOM_ACCESS_CODE（Secret）</label><div class="row"><input id="code" readonly placeholder="接続コードを生成"><button id="generate">生成</button><button id="copyCode" disabled>コピー</button></div><p class="small">生成したコードを自分のパスワード管理などに保存してください。OpenAI APIキーではありません。</p>
 <label for="origin">ATOM_ALLOWED_ORIGIN（Secretまたは通常変数）</label><div class="row"><input id="origin" readonly><button id="copyOrigin" disabled>コピー</button></div><p class="small">末尾の「/」やパスは不要です。本番コンソールのHTTPS URLと一致させてください。</p>
 <div id="notice" role="status" class="small"></div></section>
