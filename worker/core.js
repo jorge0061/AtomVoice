@@ -501,7 +501,7 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .live-row{display:flex;align-items:flex-end;gap:3px;max-width:97%;flex-shrink:0;min-width:0}
 .live-info{flex:0 0 34px;width:34px;height:36px;display:grid;place-items:center;border:0;background:transparent;color:#607a71;border-radius:50%;font-size:20px;padding:0;line-height:1;cursor:pointer}
 .live-info:active{background:#dceae2}.live-info:focus-visible{outline:2px solid #27815f}
-#liveInfo .info-section{margin-top:14px}#liveInfo .info-label{display:block;font-size:12px;font-weight:600;color:#627570;margin-bottom:5px}#liveInfo .info-value{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.65;margin:0}#liveInfo #liveInfoRoute{font-size:13px;line-height:1.7}#liveInfo .row{justify-content:space-between}
+#liveInfo .info-section{margin-top:14px}#liveInfo .info-label{display:block;font-size:12px;font-weight:600;color:#627570;margin-bottom:5px}#liveInfo .info-value{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.65;margin:0}#liveInfo #liveInfoRoute{font-size:13px;line-height:1.7}#liveInfo .row{justify-content:space-between}#liveInfoMetrics summary{font-size:13px;font-weight:600;color:#53685e;cursor:pointer;padding:6px 0}#liveInfoMetrics .info-value{margin-top:5px}
 #liveInfo .info-parts{display:grid;gap:9px}#liveInfo .info-part{border:1px solid #dce5df;border-radius:12px;background:#fff;padding:11px 12px;min-width:0}
 #liveInfo .part-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 #liveInfo .part-head h3{font-size:13px;font-weight:700;margin:0;color:#344d45}
@@ -689,11 +689,8 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <a id="blue" hidden>Bluefyで開く ↗</a>
 </main>
 <dialog id="liveInfo" aria-labelledby="liveInfoTitle"><div class="row"><h2 id="liveInfoTitle">認識・校閲の詳細</h2><button id="closeLiveInfo" class="icon" type="button" aria-label="閉じる">✕</button></div>
-<section class="info-section"><span class="info-label">認識原文</span><p class="info-value" id="liveInfoRaw"></p></section>
-<section class="info-section"><span class="info-label">校閲結果</span><p class="info-value" id="liveInfoCorrected"></p></section>
-<section class="info-section"><span class="info-label" id="liveInfoTransferLabel">PC送信</span><p class="info-value" id="liveInfoTransfer"></p></section>
-<section class="info-section" id="liveInfoPartsSection" hidden><span class="info-label">区間別の判定・校閲</span><div class="info-parts" id="liveInfoParts"></div></section>
-<section class="info-section"><span class="info-label">処理・費用</span><p class="info-value" id="liveInfoRoute"></p></section>
+<section class="info-section" id="liveInfoPartsSection" hidden><div class="info-parts" id="liveInfoParts"></div></section>
+<details class="info-section" id="liveInfoMetrics" hidden><summary>処理時間・トークン・費用</summary><p class="info-value" id="liveInfoRoute"></p></details>
 <p class="mini">判定スコアは医学的な正しさや音声認識の確信度を保証するものではありません。</p></dialog>
 <dialog id="history" aria-labelledby="historyTitle"><div class="row"><h2 id="historyTitle">送信履歴</h2><button id="clearHistory" class="action">全削除</button><button id="closeHistory" class="icon" aria-label="閉じる">✕</button></div><p class="mini">タップで再送</p><div id="historyList" class="history-list"></div></dialog>
 <dialog id="devices" aria-labelledby="deviceTitle">
@@ -1440,18 +1437,23 @@ async function replayLive(row){
 }
 function clearLiveInfo(){
  const d=$('liveInfo');if(d.open)d.close();
- for(const id of ['liveInfoRaw','liveInfoCorrected','liveInfoTransfer','liveInfoRoute'])$(id).textContent='';
+ $('liveInfoRoute').textContent='';$('liveInfoMetrics').open=false;$('liveInfoMetrics').hidden=true;
  $('liveInfoParts').replaceChildren();$('liveInfoPartsSection').hidden=true;
 }
 $('closeLiveInfo').onclick=clearLiveInfo;
 $('liveInfo').onclose=()=>{if(!$('liveInfo').open)clearLiveInfo()};
 $('liveInfo').oncancel=e=>{e.preventDefault();clearLiveInfo()};
-function renderLiveInfoParts(info){
+function renderLiveInfoParts(info,row){
  const container=$('liveInfoParts');container.replaceChildren();
  const diagnostics=info.diagnostics||[];
  const el=(tag,cls,text)=>{const node=document.createElement(tag);node.className=cls;if(text!==undefined)node.textContent=text;return node};
  const score=n=>Number.isFinite(n)?String(n):'未取得';
- let offset=0;
+ let offset=0,missingText=false;
+ if(!diagnostics.length){
+  const card=el('article','info-part'),head=el('div','part-head');
+  head.append(el('h3','','区間 1'),el('span','part-badge',row.state==='failed'?'認識未確定':info.issue||'AI校閲なし'));
+  card.append(head,el('p','part-source',info.raw||row.text||'認識結果なし'));container.append(card);
+ }
  for(const d of diagnostics){
   const name=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
   const model=proofModelLabel(d.model),thresholds=d.judgeThresholds;
@@ -1473,7 +1475,7 @@ function renderLiveInfoParts(info){
     const label=v.status==='passed'?'通過':v.status==='uncertain'?'要校閲':v.status==='unavailable'?'判定失敗':v.status==='skipped'?'判定省略':'直接校閲';
     const badge=el('span','part-badge',name?name+' '+label:label);badge.dataset.status=v.status;head.append(badge);part.append(head);
     if(typeof v.raw==='string'&&v.raw.trim())part.append(el('p','part-source',v.raw.trim()));
-    else if(d.batch)part.append(el('p','part-note','区間の認識原文は未取得'));
+    else if(d.batch){missingText=true;part.append(el('p','part-note','区間の認識原文は未取得'))}
     if(name&&v.status!=='skipped'&&v.status!=='direct'){
      const label='自然さ '+score(v.natural)+(thresholds?'（基準 '+score(thresholds.minNatural)+' 以上）':'')+' / 誤認識疑い '+score(v.suspect)+(thresholds?'（基準 '+score(thresholds.maxSuspect)+' 以下）':'');
      part.append(el('p','part-score',label))
@@ -1486,7 +1488,7 @@ function renderLiveInfoParts(info){
     card.append(part)
    }
    if(group){
-    const edit=el('div','part-edit'),from=offset+group.from,to=offset+group.to;
+    const edit=el('div','part-edit'),from=offset+group.from,to=offset+group.to;if(typeof group.corrected!=='string')missingText=true;
     edit.append(el('span','info-label',model+' 校閲結果'+(from!==to?'（区間 '+from+'〜'+to+' をまとめて校閲）':'')));
     edit.append(el('p','part-result',typeof group.corrected==='string'?group.corrected.trim():'区間別の校閲結果は未取得'));
     card.append(edit)
@@ -1495,26 +1497,26 @@ function renderLiveInfoParts(info){
   }
   offset+=segments.length
  }
+ // Legacy relays may have scores but not the corresponding per-span texts.
+ // Keep the whole recording accessible only as a collapsed compatibility fallback.
+ if(missingText){
+  const fallback=el('details','info-part');fallback.append(el('summary','part-note','区間別本文が未取得：録音全体を表示'));
+  fallback.append(el('span','info-label','認識原文'),el('p','part-source',info.raw||'未取得'));
+  if(typeof info.corrected==='string')fallback.append(el('span','info-label','校閲結果'),el('p','part-result',info.corrected));
+  container.append(fallback)
+ }
  $('liveInfoPartsSection').hidden=container.childElementCount===0;
 }
 function showLiveInfo(row){
  if(!liveRows.includes(row)||$('liveInfo').open)return;
  const info=row.reviewInfo||{raw:row.original||row.text,corrected:null,diagnostics:[]};
- $('liveInfoRaw').textContent=info.raw||'認識結果なし';
- $('liveInfoCorrected').textContent=info.corrected??(row.state==='failed'?'認識未確定':info.issue?'校閲結果なし':'AI校閲なし');
- const sent=row.state==='sent',unknown=row.state==='unknown'||row.state==='unverified';
- $('liveInfoTransferLabel').textContent=sent?'PCへ送信済み':unknown?'送信結果・順序未確認':'送信状態';
- $('liveInfoTransfer').textContent=sent?row.text:unknown?'結果はPCで確認してください。\n'+row.text:(row.state==='moved'?'テキストへ移動済み：':row.state==='sending'?'送信処理中：':row.state==='queued'?'送信待ち：':'未送信・入力候補：')+'\n'+row.text;
- renderLiveInfoParts(info);
+ renderLiveInfoParts(info,row);
  const lines=(info.diagnostics||[]).map((d,i,a)=>{
   const name=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
-  const reason=d.judgeStatus==='passed'?'閾値を通過':d.judgeStatus==='uncertain'?'閾値を満たさず':d.judgeStatus==='unavailable'?'判定失敗'+(d.judge==='jev'?'（'+jevFailureLabel(d.judgeFailure,d.judgeHttpStatus)+'）':''):d.judgeStatus==='skipped'?'判定省略'+(d.judgeSkipReason==='uncertainty_marker'?'（不確実性の記号あり）':d.judgeSkipReason==='numeric_gate'?'（数値を含む）':d.judgeSkipReason==='speech_disfluency'?'（言い直し・言いよどみを検出）':''):'';
-  const result=[(a.length>1?'処理 '+(i+1)+'：':'')+(d.routeNote||proofModelLabel(d.model)+' 校閲')];
-  if(name&&reason)result.push(name+'：'+reason);
+  const result=a.length>1?['処理 '+(i+1)]:[];
   if(d.batch){
    const segments=d.batch.segments||[],groups=d.batch.solGroups||[];
    result.push('Jev '+d.batch.judgeCalls+'回・'+segments.length+'区間判定 / Sol '+groups.length+'回（'+segments.filter(x=>x.status!=='passed').length+'区間）');
-   if(groups.length)result.push('Sol対象：'+groups.map(g=>g.from===g.to?String(g.from):g.from+'〜'+g.to).join('、'));
   }
   const displayUsage=(label,u,decision=false)=>{
    if(!Number.isFinite(u?.inputTokens))return;
@@ -1531,7 +1533,7 @@ function showLiveInfo(row){
   if(Number.isFinite(d.elapsedMs))result.push('校閲処理 '+(d.elapsedMs/1000).toFixed(2)+' 秒');
   return result.join('\n')
  });
- $('liveInfoRoute').textContent=lines.length?lines.join('\n\n'):(info.issue||info.routeNote||row.note||'AI判定なし');
+ $('liveInfoRoute').textContent=lines.filter(Boolean).join('\n\n');$('liveInfoMetrics').open=false;$('liveInfoMetrics').hidden=!$('liveInfoRoute').textContent;
  $('liveInfo').showModal()
 }
 function renderLive(){
