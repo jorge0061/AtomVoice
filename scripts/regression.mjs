@@ -204,7 +204,7 @@ console.log('Jev: separately scoped key, selected-only transfer, exact raw pass,
 console.log('Sol + Decisions: strict probability gate, exact raw preservation, ambiguity and error fallback, numeric bypass, referral/manual control and cost checks passed.');
 await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
 assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');
-assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/胸部絞扼感/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
+assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/句点なし.*「完全房室ブロック」.*句点あり.*「完全房室ブロックを認めました。」/);assert.match(upstream.b.session.audio.input.transcription.prompt,/胸部絞扼感/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
 const client=html.split('<script>')[1].split('</script>')[0],packets=new Function(client.slice(client.indexOf('function packets'),client.indexOf('function bleDown'))+';return packets')();
 const [h,...chunks]=packets('CAG 施行\n胸痛なし');assert.equal(chunks.pop()[0],3);const bytes=Buffer.from(chunks.flatMap(x=>x.slice(1)));assert.equal(bytes.toString('utf16le'),'CAG 施行\n胸痛なし');assert.equal(bytes.length/2,h[1]);assert.throws(()=>packets('😀'));
 console.log('Auth, server API contract, client JS and BLE protocol checks passed.');
@@ -555,9 +555,9 @@ function audioReq({origin=site,auth=true,type='audio/mp4',size=512}={}){
  const form=new FormData();form.append('file',new Blob([new Uint8Array(size)],{type}),'dictation.m4a');form.append('terms','CAG、PCI');
  return new Request(site+'/transcribe',{method:'POST',headers:{...(auth?identity:{}),Origin:origin,'X-Atom':'1'},body:form})
 }
-let audioCalls=0;
+let audioCalls=0,audioResult='  模擬文章です。 ';
 globalThis.fetch=async(url,opts)=>{
- audioCalls++;assert.equal(url,'https://api.openai.com/v1/audio/transcriptions');assert.equal(opts.body.get('model'),'gpt-transcribe');assert.match(opts.body.get('prompt'),/体言止め/);assert.equal(opts.body.get('file').name,'dictation.m4a');assert.equal(opts.body.get('file').type,'audio/mp4');assert.deepEqual(opts.body.getAll('languages[]'),['ja']);assert.deepEqual(opts.body.getAll('keywords[]'),['CAG','PCI']);assert(!opts.headers['Content-Type']);return Response.json({text:'  模擬文章です。 ',usage:{type:'duration',seconds:3.2}})
+ audioCalls++;assert.equal(url,'https://api.openai.com/v1/audio/transcriptions');assert.equal(opts.body.get('model'),'gpt-transcribe');assert.match(opts.body.get('prompt'),/体言止め/);assert.match(opts.body.get('prompt'),/句点なし.*「完全房室ブロック」.*句点あり.*「完全房室ブロックを認めました。」/);assert.equal(opts.body.get('file').name,'dictation.m4a');assert.equal(opts.body.get('file').type,'audio/mp4');assert.deepEqual(opts.body.getAll('languages[]'),['ja']);assert.deepEqual(opts.body.getAll('keywords[]'),['CAG','PCI']);assert(!opts.headers['Content-Type']);return Response.json({text:audioResult,usage:{type:'duration',seconds:3.2}})
 };
 assert.equal((await worker.fetch(audioReq({auth:false}),env)).status,401);
 assert.equal((await worker.fetch(audioReq({origin:'https://evil.test'}),env)).status,403);
@@ -565,6 +565,8 @@ assert.equal((await worker.fetch(audioReq({type:'text/plain'}),env)).status,400)
 assert.equal((await worker.fetch(audioReq({size:8}),env)).status,400);
 assert.equal((await worker.fetch(audioReq(),{})).status,503);assert.equal(audioCalls,0);
 assert.deepEqual(await (await worker.fetch(audioReq(),env)).json(),{text:'模擬文章です。',seconds:3.2,model:'gpt-transcribe'});assert.equal(audioCalls,1);
+audioResult='完全房室ブロック。';assert.equal((await (await worker.fetch(audioReq(),env)).json()).text,'完全房室ブロック');assert.equal(audioCalls,2);
+audioResult='完全房室ブロックを認めました。';assert.equal((await (await worker.fetch(audioReq(),env)).json()).text,audioResult);assert.equal(audioCalls,3);
 console.log('Hold-to-talk file endpoint: authenticated, configured origin, format/size checks and current transcription model passed.');
 
 // Run hold-to-talk on the full existing UI with mocked microphone,
@@ -814,6 +816,12 @@ defaultAuto.app.releaseWarmMic();
 const punct = new Function(client.slice(client.indexOf('function normalizeNoteEndings'),client.indexOf('function splitLiveSentences'))+';return normalizeNoteEndings')();
 assert.equal(punct('心不全の急性増悪。\n下腿浮腫なし。\n退院後外来フォロー予定。'), '心不全の急性増悪\n下腿浮腫なし\n退院後外来フォロー予定');
 assert.equal(punct('胸痛なし。呼吸困難なし。'), '胸痛なし。呼吸困難なし');
+assert.equal(punct('完全房室ブロック。'), '完全房室ブロック');
+assert.equal(punct('完全房室ブロック。\n右脚ブロック。\n一時的体外式ペースメーカー留置。'), '完全房室ブロック\n右脚ブロック\n一時的体外式ペースメーカー留置');
+assert.equal(punct('完全房室ブロックを認めました。'), '完全房室ブロックを認めました。');
+assert.equal(punct('完全房室ブロック。一時的体外式ペースメーカー留置。'), '完全房室ブロック。一時的体外式ペースメーカー留置');
+assert.equal(punct('完全房室ブロック？'), '完全房室ブロック？');
+
 assert.equal(punct('利尿薬の静脈内投与を開始した。\n胸痛は認めない。'), '利尿薬の静脈内投与を開始した。\n胸痛は認めない。');
 console.log('Default live auto-send, disconnection safeguard, explicit OFF persistence and nominal-ending punctuation passed.');
 
