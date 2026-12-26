@@ -430,10 +430,11 @@ console.log('Long document proof requests preserve boundaries within the per-cal
 
 // Mobile viewport shell and single send-action group.
 const sendPanel=html.slice(html.indexOf('<footer class="send-panel">'),html.indexOf('</footer>'));
-assert.ok(sendPanel.includes('id="autoSend"')&&sendPanel.includes('id="send"')&&sendPanel.includes('id="openHistory"'));
+assert.ok(sendPanel.includes('id="autoSend"')&&sendPanel.includes('id="send"')&&!sendPanel.includes('id="openHistory"'));
 const editorMarkup=html.slice(html.indexOf('<section class="card" id="editor">'),html.indexOf('<footer class="send-panel">'));
 assert.ok(editorMarkup.indexOf('class="tools"')<editorMarkup.indexOf('id="field"'));
 assert(!editorMarkup.includes('id="proof"'));
+assert.ok(editorMarkup.includes('id="openHistory"'),'history button overlays the editor corner');
 assert.ok(sendPanel.indexOf('id="proof"')<sendPanel.indexOf('id="referral"')&&sendPanel.indexOf('id="referral"')<sendPanel.indexOf('id="send"'));
 assert.match(html,/\.document-actions\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);gap:8px;flex-shrink:0;padding:0;border:0\}/);
 assert.match(html,/\.send-actions\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px\}/);

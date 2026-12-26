@@ -453,7 +453,7 @@ main>*{flex-shrink:0}
 header{margin:0 2px}h1{font-size:21px}
 .modes{margin:0;padding:3px}.modes button{padding:9px 2px;min-height:41px}
 .rec{padding:12px 15px;border-radius:18px}#cloudRec canvas{height:54px;margin:4px 0 6px}#cloudRec .big{min-height:43px;padding:8px}
-#editor{display:flex;flex-direction:column;flex:1 1 auto;min-height:100px;padding:12px;overflow:auto;border-radius:18px}
+#editor{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:100px;padding:12px;overflow:auto;border-radius:18px}
 .editor-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:40px;overflow:auto;overscroll-behavior:contain}
 .editor-scroll>.row{flex-shrink:0}
 #field,#corrected{flex:1 1 0;min-height:72px;height:auto;resize:none;overflow-y:auto;line-height:1.55;padding:7px 2px;margin:4px 0;font-size:17px;overscroll-behavior:contain}
@@ -474,7 +474,11 @@ header{margin:0 2px}h1{font-size:21px}
 .send-status{flex:1;min-width:0;color:#667976;font-size:12px;line-height:1.4}
 .send-status>div:empty{display:none}
 #cancelSend{min-height:32px;color:#8d4b2b;font-size:13px}
-#openHistory{flex-shrink:0;min-height:36px;border:1px solid #dfe5e1;background:#fff;border-radius:10px;padding:6px 10px;white-space:nowrap}
+/* History sits over the editor's lower-right corner instead of taking its own row. */
+#openHistory{position:absolute;right:10px;bottom:10px;z-index:1;min-height:30px;border:1px solid #dfe5e1;background:rgba(255,255,255,.92);border-radius:15px;padding:4px 9px;font-size:12px;white-space:nowrap}
+#field,#corrected{padding-bottom:36px}
+#editor:has(#numberReview:not([hidden])) #openHistory{display:none}
+.send-meta:not(:has(#hint:not(:empty),#cancelSend:not([hidden]))){display:none}
 #openHistory svg{width:16px;height:16px}
 #msg{margin:0;padding:7px 10px;border-radius:10px;max-height:94px;overflow:auto}
 #blue{margin:0;font-size:13px}
@@ -723,11 +727,11 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 </section><section class="card" id="editor"><div class="tools"><small id="count">0字</small><button id="copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></svg>コピー</button><button id="clear" aria-label="全文消去"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg></button></div><div class="editor-scroll">
 <textarea id="field" rows="4" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="文章を入力・貼り付け" aria-label="送信する文章"></textarea>
 <div id="nativeOut" hidden><div class="row"><h2 id="nativeTitle">校閲結果</h2><small id="nativeNote">入力待ち</small></div><textarea id="corrected" rows="3" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="校閲結果" placeholder="校閲結果がここに表示されます。" readonly></textarea></div><div id="partial"></div><details id="diff" hidden><summary>校閲前の文章</summary><div id="before"></div></details>
-</div><div id="numberReview" hidden style="background:#fff2df;border:1px solid #edc88c;border-radius:12px;padding:12px;margin:12px 0;color:#724216"><b>数値の変更・単位の相違があります（手動送信可）</b><div id="numberDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;margin-top:6px"></div><button id="reviewNumbers" class="big" style="background:#80501d;color:white;padding:11px;font-size:14px">数値を確認・確定</button></div></section>
+</div><div id="numberReview" hidden style="background:#fff2df;border:1px solid #edc88c;border-radius:12px;padding:12px;margin:12px 0;color:#724216"><b>数値の変更・単位の相違があります（手動送信可）</b><div id="numberDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;margin-top:6px"></div><button id="reviewNumbers" class="big" style="background:#80501d;color:white;padding:11px;font-size:14px">数値を確認・確定</button></div><button id="openHistory" class="action" disabled><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.2-5.9L3 8m0-5v5h5m4-1v5l3 2"/></svg><span id="historyCount">履歴 0</span></button></section>
 <footer class="send-panel">
 <div id="msg" role="status"></div>
 <div class="send-actions"><div class="document-actions" id="documentActions" hidden><button id="proof" class="switch">校閲</button><button id="referral" class="switch">紹介状作成</button></div><button id="autoSend" class="switch" aria-pressed="false">自動送信 OFF</button><button id="send" class="big" disabled><svg viewBox="0 0 24 24"><path d="M2 10L22 2l-8 20-4-8zM10 14L22 2"/></svg>PC送信</button></div>
-<div class="send-meta"><div class="send-status"><div id="hint" role="status"></div><button id="cancelSend" class="action" hidden>次の送信を中止</button></div><button id="openHistory" class="action" disabled><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.2-5.9L3 8m0-5v5h5m4-1v5l3 2"/></svg><span id="historyCount">履歴 0</span></button></div>
+<div class="send-meta"><div class="send-status"><div id="hint" role="status"></div><button id="cancelSend" class="action" hidden>次の送信を中止</button></div></div>
 </footer>
 <a id="blue" hidden>Bluefyで開く ↗</a>
 </main>
