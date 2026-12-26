@@ -436,6 +436,8 @@ assert.ok(editorMarkup.indexOf('class="tools"')<editorMarkup.indexOf('id="field"
 assert(!editorMarkup.includes('id="proof"'));
 assert.ok(editorMarkup.includes('id="openHistory"'),'history button overlays the editor corner');
 assert.ok(editorMarkup.indexOf('id="copy"')<editorMarkup.indexOf('id="paste"'),'paste sits next to copy');
+assert.ok(sendPanel.indexOf('id="pasteSend"')<sendPanel.indexOf('id="send"'),'paste-and-send sits left of send');
+{const ps=html.slice(html.indexOf("$('pasteSend').onclick"),html.indexOf("$('pasteSend').onclick")+1600);for(const re of [/hadText\?/,/text\.length>3000/,/u\{10000\}/,/nativeProofSelected\(\)\?/,/activeWarnings\(\)\.length\?/,/sendTransfer\(out,true,\{clear:true\}\)/])assert.match(ps,re);}
 {const pc=html.slice(html.indexOf("$('paste').onclick"),html.indexOf("$('paste').onclick")+900);assert.match(pc,/clipboard\.readText/);assert.match(pc,/クリップボードが空です/);assert.match(pc,/text\.length>3000/);}
 assert.ok(sendPanel.indexOf('id="proof"')<sendPanel.indexOf('id="referral"')&&sendPanel.indexOf('id="referral"')<sendPanel.indexOf('id="send"'));
 assert.match(html,/\.document-actions\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);gap:8px;flex-shrink:0;padding:0;border:0\}/);

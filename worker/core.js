@@ -468,7 +468,12 @@ header{margin:0 2px}h1{font-size:21px}
 .document-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;flex-shrink:0;padding:0;border:0}.document-actions .switch{min-height:44px;color:#146c57;font-size:15px;background:white}.document-actions [aria-pressed=true]{background:#174c45;color:white;border-color:#174c45}
 .send-panel{display:flex;flex-direction:column;gap:8px;flex-shrink:0}
 .send-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-.send-actions #send{margin:0;min-height:49px;padding:9px;width:100%}
+.send-actions #send{margin:0;min-height:64px;padding:9px;width:100%;border-radius:24px;font-size:17px}
+/* Bottom row matches the voice tab's record button: small paste-and-send on the left, wide send on the right. */
+.send-row{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}
+#pasteSend{margin:0;min-height:64px;padding:6px 4px;border-radius:24px;background:#fff;border:1px solid #cfe0d7;color:#21604d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;line-height:1.25;font-weight:650}
+#pasteSend svg{width:18px;height:18px}#pasteSend:disabled{opacity:.45}
+.compact-height .send-actions #send,.compact-height #pasteSend{min-height:54px}
 .send-actions .switch{padding:7px 5px;white-space:nowrap}
 .send-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:31px}
 .send-status{flex:1;min-width:0;color:#667976;font-size:12px;line-height:1.4}
@@ -508,7 +513,7 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .keyboard-edit header,.keyboard-edit .modes,.keyboard-edit #cloudRec,.keyboard-edit .privacy-note,.keyboard-edit #blue{display:none!important}
 .keyboard-edit .send-panel{order:-1;gap:4px}
 .keyboard-edit .send-actions,.keyboard-edit .document-actions{gap:6px}
-.keyboard-edit .send-actions #send,.keyboard-edit .send-actions .switch{min-height:42px;padding:5px}
+.keyboard-edit .send-actions #send,.keyboard-edit .send-actions .switch,.keyboard-edit #pasteSend{min-height:42px;padding:5px}
 .keyboard-edit .send-meta{min-height:0}
 .keyboard-edit #openHistory,.keyboard-edit #measure{display:none!important}
 .keyboard-edit .send-meta:not(:has(#hint:not(:empty),#cancelSend:not([hidden]))){display:none}
@@ -730,7 +735,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 </div><div id="numberReview" hidden style="background:#fff2df;border:1px solid #edc88c;border-radius:12px;padding:12px;margin:12px 0;color:#724216"><b>数値の変更・単位の相違があります（手動送信可）</b><div id="numberDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;margin-top:6px"></div><button id="reviewNumbers" class="big" style="background:#80501d;color:white;padding:11px;font-size:14px">数値を確認・確定</button></div><button id="openHistory" class="action" disabled><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.2-5.9L3 8m0-5v5h5m4-1v5l3 2"/></svg><span id="historyCount">履歴 0</span></button></section>
 <footer class="send-panel">
 <div id="msg" role="status"></div>
-<div class="send-actions"><div class="document-actions" id="documentActions" hidden><button id="proof" class="switch">校閲</button><button id="referral" class="switch">紹介状作成</button></div><button id="autoSend" class="switch" aria-pressed="false">自動送信 OFF</button><button id="send" class="big" disabled><svg viewBox="0 0 24 24"><path d="M2 10L22 2l-8 20-4-8zM10 14L22 2"/></svg>PC送信</button></div>
+<div class="send-actions"><div class="document-actions" id="documentActions" hidden><button id="proof" class="switch">校閲</button><button id="referral" class="switch">紹介状作成</button></div><button id="autoSend" class="switch" aria-pressed="false">自動送信 OFF</button><div class="send-row"><button id="pasteSend" class="big" type="button" disabled aria-label="ペーストして送信"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4M9 11h6m-6 4h4"/></svg><span>ペーストして送信</span></button><button id="send" class="big" disabled><svg viewBox="0 0 24 24"><path d="M2 10L22 2l-8 20-4-8zM10 14L22 2"/></svg>PC送信</button></div></div>
 <div class="send-meta"><div class="send-status"><div id="hint" role="status"></div><button id="cancelSend" class="action" hidden>次の送信を中止</button></div></div>
 </footer>
 <a id="blue" hidden>Bluefyで開く ↗</a>
@@ -857,7 +862,7 @@ $('editDone').onclick=()=>{document.activeElement?.blur();fitViewport()};
  // Prevent default focus transfer, not the subsequent click.
 function keepEditorFocus(e){
  const active=document.activeElement;
- if((active===field||active===$('corrected'))&&document.querySelector('main').classList.contains('keyboard-edit')&&e.target.closest?.('#send,#autoSend,#editDone,#proof,#referral,#copy,#paste,#clear,#reviewNumbers,#cancelSend'))e.preventDefault();
+ if((active===field||active===$('corrected'))&&document.querySelector('main').classList.contains('keyboard-edit')&&e.target.closest?.('#send,#autoSend,#editDone,#proof,#referral,#copy,#paste,#pasteSend,#clear,#reviewNumbers,#cancelSend'))e.preventDefault();
 }
 document.addEventListener('pointerdown',keepEditorFocus);
 document.addEventListener('mousedown',keepEditorFocus);
@@ -1229,6 +1234,7 @@ function update(){
  if(liveMode)renderLive();
  $('count').textContent=(nativeProofSelected()?'送信 '+$('corrected').value.length:field.value.length)+'字';
  renderNumberReview();
+ $('pasteSend').disabled=liveMode||!encodingReady||!rx||!shortRx||!shortAck||bleConnecting||speedBusy||pending>0||recording||finishing||writing;
  $('send').disabled=liveMode||!encodingReady||!rx||!shortRx||!shortAck||bleConnecting||speedBusy||!out.trim()||pending>0||recording||finishing||writing||(nativeProofSelected()&&(scheduler.busy||!nativeResult||nativeResult.raw!==field.value));
  $('documentActions').hidden=!enabled||!native;
  $('proof').disabled=$('referral').disabled=writing||composing||!field.value.trim()||starting||recording||finishing||pending>0||(native&&scheduler.busy);
@@ -2985,6 +2991,21 @@ async function sendTransfer(text,automatic,{clear=false}={}){
 $('cancelSend').onclick=()=>{if(writing){stopAfterBlock=true;$('cancelSend').disabled=true;$('hint').textContent='現在の区間終了後に中止します'}};
 $('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),true,{clear:true})};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){labStopMic(true);labWork?.controller.abort()}if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
+// Paste-and-send types clipboard text the user has not looked at, so anything unusual stops in the editor instead.
+$('pasteSend').onclick=async()=>{
+ if($('pasteSend').disabled)return;
+ let text='';
+ try{text=await navigator.clipboard.readText()}catch{field.focus();message('ペーストできませんでした。入力欄を長押しして「ペースト」を選んでください');return}
+ text=String(text||'').replace(/\r\n?/g,'\n');
+ if(!text.trim()){message('クリップボードが空です');return}
+ const hadText=!!field.value.trim(),start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+ if(hadText)field.setRangeText(text,start,end,'end');else field.value=text;
+ field.oninput();autoEligible=false;clearTimeout(autoTimer);autoTimer=null;
+ const stop=hadText?'入力欄に文章があったので、送らずに貼り付けだけしました':text.length>3000?'長い文章なので、送らずに貼り付けだけしました':/[\u{10000}-\u{10FFFF}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(text)?'絵文字など送れない可能性のある文字があるので、送らずに貼り付けだけしました':nativeProofSelected()?'校閲結果を確認してからPC送信を押してください':activeWarnings().length?'確認が必要な箇所があるので、送らずに貼り付けだけしました':'';
+ if(stop){message(stop);return}
+ const out=currentOutput(true);if(!out.trim())return;
+ sendTransfer(out,true,{clear:true})
+};
 window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
 window.addEventListener('pagehide',()=>{labStopMic(true);labWork?.controller.abort();clearLiveInfo();if(liveMode)liveStopAuto();liveSession?.close();liveRows.length=0;sessionRecordingLog.length=0;$('diagnosticJson').value='';stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
 ${labClient.replace('__ATOM_LAB_PROMPT__',()=>JSON.stringify(transcriptionPrompt))}
