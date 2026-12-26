@@ -205,9 +205,9 @@ console.log('Jev: separately scoped key, selected-only transfer, exact raw pass,
 console.log('Sol + Decisions: strict probability gate, exact raw preservation, ambiguity and error fallback, numeric bypass, referral/manual control and cost checks passed.');
 await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
 assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');
-assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め.*句点なし.*通常文.*句点あり/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
+assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止めを含め.*「。」を付ける/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
 const sharedTranscriptionPrompt=upstream.b.session.audio.input.transcription.prompt;
-for(const term of ['循環器内科','カルテ・紹介状・返書','mL/day','異なる医学的情報の言い直しは両方残す','聞こえない語や事実を推測・補完しない','発話にない語を挿入しない'])assert(sharedTranscriptionPrompt.includes(term),term);
+for(const term of ['循環器内科','カルテ・紹介状・返書','言い直し・重複・途切れた発話は補わずにそのまま書く','聞こえない語は推測・補完しない','発話にない語を挿入しない','英字で話された場合だけ英字'])assert(sharedTranscriptionPrompt.includes(term),term);
 for(const term of ['平素より大変お世話になっております','12誘導心電図','胸部絞扼感','完全房室ブロック','一時的体外式ペースメーカー','リードレスペースメーカー','不安定狭心症'])assert(!sharedTranscriptionPrompt.includes(term),term);
 assert(!sharedTranscriptionPrompt.includes('模擬口述'));assert(sharedTranscriptionPrompt.length<400);
 await worker.fetch(req('/token',{terms:'LAD、PCI、LAD\r\n<無効>\nCAG、PCI',delay:'low'}),env);

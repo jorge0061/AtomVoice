@@ -62,7 +62,7 @@ async function readBounded(req,max){
 export default {async fetch(req,env){
  const url=new URL(req.url);
  const origin=configuredOrigin(env.ATOM_ALLOWED_ORIGIN),requestOrigin=req.headers.get('Origin');
- if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v5 (Jev shared-state selective proofreading; compact fixed prompt cache). GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Jev diagnostics v8 (per-span source, gate scores and Sol results). Dictation punctuation v2 (nominal endings). Medical transcription prompt v3 (shared style; visible keyword hints only). Recording cost breakdown v1 (judge and proof). Transcription lab v1 (local corpus and A/B replay). Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
+ if(url.pathname==='/'&&req.method==='GET')return new Response('Atom Voice personal API relay. Voice review v5 (Jev shared-state selective proofreading; compact fixed prompt cache). GPT-6.2 Sol (low) and Decisions and Jev auto routing enabled. Jev diagnostics v8 (per-span source, gate scores and Sol results). Dictation punctuation v2 (nominal endings). Medical transcription prompt v4 (verbatim restarts; sentence-level periods). Jev gate v2 (concrete-span criteria; optional JEV_MIN_NATURAL/JEV_MAX_SUSPECT). Recording cost breakdown v1 (judge and proof). Transcription lab v1 (local corpus and A/B replay). Use the public Atom Voice app to connect.',{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
  // All data and session routes require the single configured HTTPS app origin.
  if(!origin||requestOrigin!==origin)return json({error:'接続元が許可されていません'},403);
  const ch=cors(origin);
