@@ -85,20 +85,20 @@ routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jev
 assert.equal(routeCalls.length,1);assert.equal(routeCalls[0].url,'https://api.typesafe.ai/v1/systemone');
 assert.equal(routeCalls[0].headers.Authorization,'Bearer '+jevEnv.TYPESAFE_API_KEY);assert.equal(routeCalls[0].redirect,'manual');assert(!JSON.stringify(routeCalls[0]).includes('Bearer mock"'));
 assert.equal(routeCalls[0].body.model,'jev-1.16.0');assert.deepEqual(JSON.parse(routeCalls[0].body.state),{target:natural,reference:'',following:''});assert.equal(routeCalls[0].body.questions.natural.type,'noul');
-assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert.deepEqual(routed.judgeScores,{natural:.99,suspect:.01});assert.deepEqual(routed.judgeThresholds,{minNatural:.85,maxSuspect:.60});assert(Math.abs(routed.cost-.0000042)<1e-12);assert.deepEqual(routed.costBreakdown,{judge:routed.cost,proof:0,judgeComplete:true,proofComplete:true});
-for(const answers of [nouls(.6,.3),nouls(.99,.601),nouls(.849,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
+assert.equal(routed.model,'jev-1.16.0');assert.equal(routed.text,natural);assert.equal(routed.judge,'jev');assert.equal(routed.judgeStatus,'passed');assert.equal(routed.route,'fast-pass');assert.deepEqual(routed.judgeScores,{natural:.99,suspect:.01});assert.deepEqual(routed.judgeThresholds,{minNatural:.75,maxSuspect:.40});assert(Math.abs(routed.cost-.0000042)<1e-12);assert.deepEqual(routed.costBreakdown,{judge:routed.cost,proof:0,judgeComplete:true,proofComplete:true});
+for(const answers of [nouls(.6,.3),nouls(.99,.601),nouls(.749,.01),{natural:{type:'refusal'}},nouls(1.1,0),nouls(null,0),{},[]]){
  jevResult=answers;routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
  assert.equal(routeCalls.length,2);assert.equal(routeCalls[1].body.model,'gpt-6.2-sol');assert.equal(routeCalls[1].headers.Authorization,'Bearer mock');assert.equal(routed.route,'sol-review');assert.match(routed.text,/要確認/);assert(Math.abs(routed.cost-.0003042)<1e-12);assert(Math.abs(routed.costBreakdown.proof-.0003)<1e-12);assert(Math.abs(routed.costBreakdown.judge-.0000042)<1e-12);
 }
 // Replay actual measured scores of fixed synthetic snippets: verify route
 // logic, not provider accuracy or clinical truth. Boundary values inclusive.
-for(const [n,s] of [[.89,.13],[.96,.18],[.88,.41],[.91,.58],[.86,.52],[.95,.59],[.92,.41],[.94,.55],[.85,.60]]){
+for(const [n,s] of [[.89,.13],[.96,.18],[.78,.08],[.92,.30],[.75,.40]]){
  jevResult=nouls(n,s);routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);
  assert.equal(routeCalls.length,1);assert.equal(routed.route,'fast-pass');assert.equal(routed.text,natural);
 }
-for(const [n,s] of [[.56,.56],[.58,.67],[.07,.99],[.19,.84],[.18,.95],[.62,.97],[.46,.84],[.29,.88]]){
+for(const [n,s] of [[.56,.56],[.58,.67],[.07,.99],[.19,.84],[.18,.95],[.62,.97],[.46,.84],[.29,.88],[.74,.10],[.95,.41],[.75,.43]]){
  jevResult=nouls(n,s);routed=await runRoute({text:'安全防湿ブロック',model:'auto-jev',clinical:true},'/proof',jevEnv);
- assert.equal(routeCalls.length,2);assert.equal(routed.route,'sol-review');assert.deepEqual(routed.judgeScores,{natural:n,suspect:s});assert.deepEqual(routed.judgeThresholds,{minNatural:.85,maxSuspect:.60});
+ assert.equal(routeCalls.length,2);assert.equal(routed.route,'sol-review');assert.deepEqual(routed.judgeScores,{natural:n,suspect:s});assert.deepEqual(routed.judgeThresholds,{minNatural:.75,maxSuspect:.40});
 }
 jevResult=nouls(.99,.01);jevModel='wrong';routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.judgeStatus,'unavailable');jevModel='jev-1.16.0';
 for(const status of [400,401,402,403,422,429,503,529]){jevError=status;routed=await runRoute({text:natural,model:'auto-jev',clinical:true},'/proof',jevEnv);assert.equal(routeCalls.length,2);assert.equal(routed.model,'gpt-6.2-sol');assert.equal(routed.judgeStatus,'unavailable');assert.equal(routed.judgeFailure,'http');assert.equal(routed.judgeHttpStatus,status);
@@ -296,12 +296,15 @@ assert.equal(Buffer.from(autoFrame.frames.map(f=>f.split('|')[4]).join(''),'base
 assert.equal(autoFrame.count,autoText.length);assert.throws(()=>autoPackets('😀',123459));
 const transferCode=client.slice(client.indexOf('async function sendTransfer('),client.indexOf("$('send').onclick=()=>"));
 const splitter=new Function(client.slice(client.indexOf('function splitTransfer('),client.indexOf('function packets('))+';return splitTransfer')();
+const deviceText=new Function(client.slice(client.indexOf('function deviceText('),client.indexOf('function splitTransfer('))+';return deviceText')();
+assert.equal(deviceText('フロセミド40 mg×2、EF 35−40%、5〜10',"D"),'フロセミド40 mgx2、EF 35-40%、5～10');
+assert.equal(deviceText('40 mg×2 ±1 37.5°C 2µg',"H"),'40 mg×2 ±1 37.5℃ 2μg');assert.equal(deviceText('ラーメン−',"D"),'ラーメン-');
 async function simulate(statuses,{clear=true,changed=false,text='心不全',cancelAfter=0,metricSamples=[]}={}){
  let list=[],history=[],cleared=false,paused='',speedBusy=false;
  const field={value:text}, el={hint:{textContent:''},cancelSend:{},measure:{textContent:''}};
  let tick=0;
  const fn=new Function('deps',`
-  let {field,el,history,list,speedBusy,changed,statuses,splitTransfer,automaticPackets,cancelAfter,metricSamples}=deps;
+  let {field,el,history,list,speedBusy,changed,statuses,splitTransfer,automaticPackets,cancelAfter,metricSamples,deviceText}=deps;const settings={encoding:'D'};
   let rx={},ack={readValue:async()=>new DataView(Uint8Array.of(0).buffer)},shortRx={},shortAck={},otaBusy=false,writing=false,autoEligible=true,lineSupported=true,encodingReady=true,metricChar=metricSamples.length?{}:null,metricReadInFlight=null,encodingReadInFlight=null,stopAfterBlock=false;
   const stopMetricWatch=()=>{},readMetric=async()=>metricSamples.shift()||null,showNewMetric=()=>false,watchManual=()=>{},displayMetric=m=>{deps.metric=m};
   const $=s=>el[s],update=()=>{},message=()=>{},pauseAuto=s=>{deps.paused=s};
@@ -311,7 +314,7 @@ async function simulate(statuses,{clear=true,changed=false,text='心不全',canc
   const clearDraft=()=>{deps.cleared=true;field.value=''};
   const addHistory=(text,automatic)=>history.push({text,automatic});
   let clock=0;const performance={now:()=>clock+=200},sleep=async()=>{};
-  ${transferCode};return sendTransfer;` )({field,el,history,list,speedBusy,changed,statuses,splitTransfer:splitter,automaticPackets:autoPackets,cancelAfter,metricSamples,set metric(v){el.metric=v}, get cleared(){return cleared},set cleared(v){cleared=v},get paused(){return paused},set paused(v){paused=v}});
+  ${transferCode};return sendTransfer;` )({field,el,history,list,speedBusy,changed,statuses,splitTransfer:splitter,automaticPackets:autoPackets,deviceText,cancelAfter,metricSamples,set metric(v){el.metric=v}, get cleared(){return cleared},set cleared(v){cleared=v},get paused(){return paused},set paused(v){paused=v}});
  const ok=await fn(text,true,{clear});
  return {ok,cleared,paused,history,list,field,metric:el.metric,hint:el.hint.textContent};
 }
@@ -521,6 +524,17 @@ function liveMock(armed=true){
  const final=(id,transcript)=>q.event({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript});
  return {q,rows,calls,warnings,gates,ack,delta,final,disconnect:()=>{connected=false}}
 }
+{
+// Line breaks: applied after every utterance committed before the press, including one forced by it.
+const rows=[],breaks=[];const q=makeLive({rows,armed:false,canSend:()=>true,send:async()=>true,change(){},halt(){},onBreak:m=>breaks.push({m,texts:rows.map(r=>r.text)})});
+q.event({type:'input_audio_buffer.committed',item_id:'a',previous_item_id:null});
+q.lineBreak('M1',1);assert.equal(breaks.length,0);
+q.event({type:'input_audio_buffer.committed',item_id:'b',previous_item_id:'a'});
+q.event({type:'conversation.item.input_audio_transcription.completed',item_id:'b',transcript:'胸痛なし'});assert.equal(breaks.length,0);
+q.event({type:'conversation.item.input_audio_transcription.completed',item_id:'a',transcript:'既往歴は高血圧'});
+assert.deepEqual(breaks,[{m:'M1',texts:['既往歴は高血圧','胸痛なし']}]);
+q.lineBreak('M2');assert.equal(breaks.at(-1).m,'M2');
+}
 let live=liveMock();
 live.ack('one',null);live.ack('two','one');
 live.delta('one','心不','event1');live.delta('one','心不','event1');assert.equal(live.q.draft(),'心不');assert.equal(live.calls.length,0);
@@ -656,15 +670,15 @@ hold.silence();await hold.app.holdStart();hold.tick();await hold.app.holdStop();
 await hold.app.holdStart();hold.tick();await hold.app.holdStop(true);assert.equal(hold.uploads.length,2);
 hold.app.releaseWarmMic();assert(hold.tracks[0].stopped);const release=hold.delayMic();const early=hold.app.holdStart();await hold.app.holdStop();release();await early;assert(hold.tracks.at(-1).stopped);assert.equal(hold.uploads.length,2);
 // Auto mode sends the actual successful proofreading result even with a numeric warning.
-const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeScores:{natural:.91,suspect:.72},judgeThresholds:{minNatural:.85,maxSuspect:.60},judgeMs:82,judgeUsage:{inputTokens:500},usage:{inputTokens:1300,outputTokens:120,cachedTokens:1137,cacheWriteTokens:0,reasoningTokens:60},cost:.0015});
+const review=heldMock();await flushTick();review.app.setWorkflow(true);review.app.arm();review.app.setProof(true);review.setProof({text:'駆出率53%。',model:'gpt-6.2-sol',route:'sol-review',judge:'jev',judgeStatus:'uncertain',judgeScores:{natural:.91,suspect:.72},judgeThresholds:{minNatural:.75,maxSuspect:.40},judgeMs:82,judgeUsage:{inputTokens:500},usage:{inputTokens:1300,outputTokens:120,cachedTokens:1137,cacheWriteTokens:0,reasoningTokens:60},cost:.0015});
 await review.app.holdStart();review.tick();const reviewed=review.app.holdStop();await flushTick();await review.result('駆出率35%。');await reviewed;await flushTick();
 assert.equal(review.app.getRows()[0].text,'駆出率53%。');assert.equal(review.app.getRows()[0].original,'駆出率35%。');assert(review.app.getRows()[0].reviewRequired);assert.equal(review.app.getRows()[0].state,'sent');assert.deepEqual(review.sendCalls,['駆出率53%。']);assert(review.app.state().liveArmed);
 const checkBubble=review.nodes.get('liveList').children[0].children[0];assert.equal(checkBubble.dataset.review,'true');assert.equal(checkBubble.children[0].textContent,'駆出率53%。');assert.match(checkBubble.children[2].textContent,/認識原文：駆出率35%/);assert(!checkBubble.children[2].hidden);
 const infoButton=review.nodes.get('liveList').children[0].children[1];
 assert(!infoButton.disabled);infoButton.onclick();assert(review.nodes.get('liveInfo').open);
 assert.equal(review.nodes.get('liveInfoParts').children.length,1);assert(!review.nodes.get('liveInfoMetrics').hidden);assert(!review.nodes.get('liveInfoMetrics').open);assert(!review.nodes.has('liveInfoRaw'));assert(!review.nodes.has('liveInfoCorrected'));assert(!review.nodes.has('liveInfoTransfer'));
-assert.match(treeText(review.nodes.get('liveInfoParts')),/自然さ 0\.91（基準 0\.85 以上）/);
-assert.match(treeText(review.nodes.get('liveInfoParts')),/誤認識疑い 0\.72（基準 0\.6 以下）/);
+assert.match(treeText(review.nodes.get('liveInfoParts')),/自然さ 0\.91（基準 0\.75 以上）/);
+assert.match(treeText(review.nodes.get('liveInfoParts')),/誤認識疑い 0\.72（基準 0\.4 以下）/);
 assert.match(treeText(review.nodes.get('liveInfoParts')),/駆出率35%。[\s\S]*6.2 Sol 校閲結果[\s\S]*駆出率53%。/);
 assert.match(treeText(review.nodes.get('liveInfoParts')),/Jev 要校閲/);
 assert.match(review.nodes.get('liveInfoRoute').textContent,/Jev 入力 500 tokens/);
@@ -851,6 +865,8 @@ defaultAuto.app.arm();defaultAuto.nodes.get('liveAuto').onclick();assert(!defaul
 defaultAuto.app.setWorkflow(false);defaultAuto.app.setWorkflow(true);assert(!defaultAuto.app.state().liveArmed);
 defaultAuto.app.releaseWarmMic();
 const punct = new Function(client.slice(client.indexOf('function normalizeNoteEndings'),client.indexOf('function splitLiveSentences'))+';return normalizeNoteEndings')();
+assert.equal(punct('既往歴、コロン。'),'既往歴：');assert.equal(punct('フロセミド40 mgかける2。'),'フロセミド40 mg×2。');assert.equal(punct('フロセミド2アンかける2。'),'フロセミド2アン×2。');
+assert.equal(punct('コロンビア出身'),'コロンビア出身');assert.equal(punct('声をかける2人'),'声をかける2人');assert.equal(punct('救急病棟入室。'),'救急病棟入室');assert.equal(punct('ニトロ血圧スケール指示。'),'ニトロ血圧スケール指示');
 assert.equal(punct('心不全の急性増悪。\n下腿浮腫なし。\n退院後外来フォロー予定。'), '心不全の急性増悪\n下腿浮腫なし\n退院後外来フォロー予定');
 assert.equal(punct('胸痛なし。呼吸困難なし。'), '胸痛なし。呼吸困難なし');
 assert.equal(punct('完全房室ブロック。'), '完全房室ブロック');
