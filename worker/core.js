@@ -538,7 +538,7 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #liveList{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 .live-row{display:flex;align-items:flex-end;gap:3px;max-width:97%;flex-shrink:0;min-width:0}
 .live-info{flex:0 0 34px;width:34px;height:36px;display:grid;place-items:center;border:0;background:transparent;color:#607a71;border-radius:50%;font-size:20px;padding:0;line-height:1;cursor:pointer}
-.live-break .live-bubble{opacity:.75;font-size:12px;line-height:1.4;padding:3px 10px;min-height:0;white-space:nowrap;overflow-wrap:normal}
+.live-break .live-bubble,.live-break .live-bubble[data-state]{background:transparent;border:0;box-shadow:none;color:#788780;font-size:12px;line-height:1.4;padding:0 4px;min-height:0;white-space:nowrap;overflow-wrap:normal;animation:none}
 .live-info:active{background:#dceae2}.live-info:focus-visible{outline:2px solid #27815f}
 #liveInfo .info-section{margin-top:14px}#liveInfo .info-label{display:block;font-size:12px;font-weight:600;color:#627570;margin-bottom:5px}#liveInfo .info-value{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.65;margin:0}#liveInfo #liveInfoRoute{font-size:13px;line-height:1.7}#liveInfo .row{justify-content:space-between}#liveInfoMetrics summary{font-size:13px;font-weight:600;color:#53685e;cursor:pointer;padding:6px 0}#liveInfoMetrics .info-value{margin-top:5px}
 #liveInfo .info-parts{display:grid;gap:9px}#liveInfo .info-part{border:1px solid #dce5df;border-radius:12px;background:#fff;padding:11px 12px;min-width:0}
