@@ -1,3 +1,4 @@
+import {labStyles,labMarkup,labClient} from './lab.js';
 const medicalUnitRule='明確な数量・医学単位は発音のカタカナ表記ではなく通常の単位記号に統一する。例：尿量1350ミリリットルパーデイ→尿量1350 mL/day、5ミリグラムパーデイ→5 mg/day、3リットルパーミニット→3 L/min、70ミリメートル水銀柱→70 mmHg、0.1マイクログラムパーキログラムパーミニット→0.1 μg/kg/min。数値と単位の間は半角スペース（%は直結）。値・単位・桁・分母・投与速度を変えず、換算・補完はしない。単位が曖昧なら原文を保持し、推測しない。';
 // Normalize only explicit, equivalent unit spellings immediately following a
 // quantity. Never convert scale, infer missing units, or rewrite flagged text.
@@ -338,14 +339,17 @@ export async function handleApi(req,env,user){
   const form=new FormData();
   form.append('file',file,'dictation.'+ext);form.append('model','gpt-transcribe');form.append('response_format','json');form.append('languages[]','ja');
   const terms=transcriptionKeywords(data.get('terms'));
-  form.append('prompt',transcriptionPrompt);
+  const isLab=data.get('lab')==='1';
+  if(data.has('lab')&&(!isLab||typeof data.get('lab_prompt')!=='string'||data.get('lab_prompt').length>1000))return json({error:'検証用プロンプトの形式を確認してください'},400);
+  const prompt=isLab?data.get('lab_prompt'):transcriptionPrompt;
+  if(prompt)form.append('prompt',prompt);
   for(const term of terms)form.append('keywords[]',term);
   const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user))),x=>x.toString(16).padStart(2,'0')).join('');
   const r=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+env.OPENAI_API_KEY,'OpenAI-Safety-Identifier':id},body:form,signal:upstreamSignal(req,30000)});
   if(!r.ok)return json({error:'音声認識API エラー '+r.status+'。権限・残高・接続を確認してください。'},502);
   const d=await r.json();
   if(typeof d.text!=='string')return json({error:'文字起こしの結果を取得できませんでした'},502);
-  return json({text:normalizeMedicalUnits(normalizeNoteEndings(d.text.trim())),seconds:d.usage?.type==='duration'&&Number.isFinite(d.usage.seconds)?d.usage.seconds:null,model:'gpt-transcribe'});
+  return json({text:normalizeMedicalUnits(normalizeNoteEndings(d.text.trim())),rawText:d.text,seconds:d.usage?.type==='duration'&&Number.isFinite(d.usage.seconds)?d.usage.seconds:null,model:'gpt-transcribe',input:{prompt,keywords:terms,languages:['ja'],mime:file.type,bytes:file.size},...(isLab?{labVersion:1}:{})});
  }
  const b=await req.json(),proof=url.pathname==='/proof',referral=url.pathname==='/referral';
  const heldBatch=proof&&b.clinical===true&&b.model==='auto-jev'&&b.hold===true;
@@ -675,7 +679,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 #firstBleHelp{margin:0 2px;color:#667976;font-size:12px;line-height:1.45}
 #pairingHelp,#recentDeviceDetails{margin:12px 0 0}#pairingHelp summary,#recentDeviceDetails summary{font-size:13px;color:#346051;font-weight:600;cursor:pointer;padding:8px 0}
 #pairingHelp p{margin:6px 0 0}
-.api-input{display:block;width:100%;border:1px solid #d2dcd7;border-radius:10px;background:#fff;padding:10px 12px;font:inherit;color:inherit;margin:5px 0 13px}</style></head><body>
+.api-input{display:block;width:100%;border:1px solid #d2dcd7;border-radius:10px;background:#fff;padding:10px 12px;font:inherit;color:inherit;margin:5px 0 13px}${labStyles}</style></head><body>
 <main><div id="focusBar" class="row"><h2 id="focusTitle">文章を入力</h2><span id="keyboardWarning" role="status">数値・単位の確認が必要 · 完了して確認</span><button id="editDone">完了</button></div><header><h1><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-16v12m5-8v4"/></svg>Atom Voice</h1><button id="ble" class="link" aria-label="Bluetooth接続先を選択"><svg viewBox="0 0 24 24"><path d="M6 6l12 12-6 4V2l6 4L6 18"/></svg><span id="bleLabel">接続</span></button><button id="pref" class="icon" aria-label="設定"><svg viewBox="0 0 24 24"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h9m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/></svg></button></header>
 <div id="bleNotice" role="status"></div>
 <p id="firstBleHelp" hidden>初めて使うAtomは、本体ボタンを3秒長押ししてから右上の「接続」をタップしてください。</p>
@@ -785,10 +789,12 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <details id="usagePanel" class="settings-group settings-menu"><summary><span id="diagnosticsTitle" class="settings-summary-label">利用状況・診断</span><span id="cost" class="settings-state">今月の概算 ¥0</span></summary>
 <div class="settings-menu-body">
 <p class="setting-help" id="features"></p><div id="latency" class="mini">処理時間 —</div><div id="measure" class="mini" role="status" hidden></div>
+<button class="action" id="openLab" type="button">音声認識の精度検証</button><button class="action" id="exportDiagnosticLog" type="button">診断ログを出力</button>
 <p class="setting-help">AI処理では専用サーバーおよびOpenAIに音声・文章を送信します。Jev選択時は判定用の文章をTypeSafe AIにも送信します。実患者情報は入力しないでください。履歴はページ内のみです。</p>
 </div></details>
 </div></dialog>
 <dialog id="ask"><h2 id="question"></h2><p id="desc"></p><div class="row"><button id="no" style="padding:12px;white-space:nowrap">戻る</button><button class="big" id="yes"></button></div></dialog>
+${labMarkup}
 <script>
 const $=id=>document.getElementById(id), field=$('field'), canvas=document.querySelector('canvas');
 let viewportRestHeight=0,viewportWidth=0,keyboardSeen=false;
@@ -1103,10 +1109,12 @@ $('settings').addEventListener('close',()=>{$('guideCode').value='';$('guideCopy
 const yen=()=>{const k='cost-'+(serverURL||'no-api')+'-'+new Date().toISOString().slice(0,7);let x=0;try{x=Number(localStorage.getItem(k)||0)||0}catch{}return [k,x]};
 function addCost(usd){const [k,x]=yen();try{localStorage.setItem(k,String(x+usd*150))}catch{}showCost()}
 function showCost(){$('cost').textContent='今月の概算 ¥'+yen()[1].toFixed(1)}
-function newRecordingMetrics(){return {audio:[],reviews:[],open:true,pending:0,incomplete:false}}
+const sessionRecordingLog=[];
+function trackRecording(metrics){if(metrics&&!sessionRecordingLog.includes(metrics)){sessionRecordingLog.push(metrics);if(sessionRecordingLog.length>100)sessionRecordingLog.shift()}}
+function newRecordingMetrics(){return {audio:[],recognitions:[],reviews:[],config:{recordMode:settings.recordMode,proofModel:settings.proofModel,holdProof:settings.holdProof,terms:settings.terms,delay:settings.delay},open:true,pending:0,incomplete:false}}
 function recordSpeechCost(metrics,model,seconds){
  const cost=Math.max(0,seconds)/60*(model==='gpt-transcribe'?.0045:.017);
- if(metrics)metrics.audio.push({model,seconds:Math.max(0,seconds),cost});
+ if(metrics){trackRecording(metrics);metrics.audio.push({model,seconds:Math.max(0,seconds),cost})}
  addCost(cost)
 }
 function recordingCostLines(metrics){
@@ -1354,7 +1362,7 @@ ${normalizeNoteEndings.toString()}
 function splitLiveSentences(text){
  return String(text||'').trim().match(/[^。！？!?]+[。！？!?]*|[。！？!?]+/g)?.filter(s=>s.trim())||[];
 }
-function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagged=false,armed=false,review=null,canReview=()=>true,format=text=>text}){
+function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagged=false,armed=false,review=null,canReview=()=>true,format=text=>text,track=()=>{}}){
  const items=new Map(),after=new Map(),seenEvents=new Set();
  function finishRecordingItem(v){
   if(!v.drained){v.drained=true;if(v.metrics&&v.ack)v.metrics.pending=Math.max(0,v.metrics.pending-1)}
@@ -1464,6 +1472,7 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
   if(type==='conversation.item.input_audio_transcription.completed'||type==='conversation.item.input_audio_transcription.failed'){
    const v=item(id);v.metrics??=e.recordingMetrics||null;if(v.done)return false;
    v.done=true;v.error=type.endsWith('.failed');v.final=v.error?'':String(e.transcript||'').trim();
+   if(v.metrics?.recognitions&&e.recognitionSource!=='file'){track(v.metrics);v.metrics.recognitions.push({id,source:'realtime',model:'gpt-live-transcribe',apiRaw:v.error?null:String(e.transcript||''),normalized:v.error?null:format(v.final),error:v.error,at:new Date().toISOString()})}
    if(v.error)disarm('音声認識に失敗しました。自動送信を停止しました');
    drain();return true
   }
@@ -1654,7 +1663,7 @@ function newLiveSession(metrics=null){
  liveSession?.close();
  const prefix='s'+(++liveSerial)+':';
  // The per-session namespace protects against IDs repeated in another connection.
- const q=makeRealtimeQueue({rows:liveRows,send:text=>sendTransfer(text,true,{clear:false}),canSend:liveCanSend,change:update,halt:reason=>{liveArmed=false;message(reason)},warn:reason=>message(reason),sendFlagged:true,armed:liveArmed,format:text=>normalizeMedicalUnits(normalizeNoteEndings(text)),review:settings.holdProof?(text,signal,context,following,whole,record)=>proofDocument(text,true,signal,context,following,whole,record):null,canReview:()=>liveMode&&!document.hidden});
+ const q=makeRealtimeQueue({rows:liveRows,send:text=>sendTransfer(text,true,{clear:false}),canSend:liveCanSend,change:update,halt:reason=>{liveArmed=false;message(reason)},warn:reason=>message(reason),sendFlagged:true,armed:liveArmed,format:text=>normalizeMedicalUnits(normalizeNoteEndings(text)),track:trackRecording,review:settings.holdProof?(text,signal,context,following,whole,record)=>proofDocument(text,true,signal,context,following,whole,record):null,canReview:()=>liveMode&&!document.hidden});
  liveSession={...q,event:e=>q.event({...e,recordingMetrics:e.recordingMetrics||metrics,item_id:typeof e.item_id==='string'?prefix+e.item_id:e.item_id,previous_item_id:typeof e.previous_item_id==='string'?prefix+e.previous_item_id:e.previous_item_id}),get busy(){return q.busy},get reviewing(){return q.reviewing},get auto(){return q.auto},get waiting(){return q.waiting}};
  renderLive();
 }
@@ -1691,7 +1700,7 @@ $('liveClear').onclick=async()=>{
  if($('liveClear').disabled)return;
  if(!await confirmUI('リアルタイム履歴を消去','未送信・結果不明の文も消去します。','消去'))return;
  if($('liveClear').disabled)return;
- clearLiveInfo();liveRows.length=0;liveSession?.close();liveSession=null;renderLive()
+ clearLiveInfo();liveRows.length=0;sessionRecordingLog.length=0;liveSession?.close();liveSession=null;renderLive()
 };
 
 $('encoding').value=settings.encoding;$('speed').value=String([0,1,2,3].includes(Number(settings.speed))?settings.speed:3);showCost();update();
@@ -2087,7 +2096,7 @@ async function holdStart(){
 function completeHeld(h,text,failed=false){
  if(h.completed)return;h.completed=true;if(!h.rtc?.active)h.metrics.open=false;if(failed)h.metrics.incomplete=true;
  holdJobs.delete(h.id);
- h.q.event({type:failed?'conversation.item.input_audio_transcription.failed':'conversation.item.input_audio_transcription.completed',item_id:h.id,transcript:text});
+ h.q.event({type:failed?'conversation.item.input_audio_transcription.failed':'conversation.item.input_audio_transcription.completed',item_id:h.id,transcript:text,recognitionSource:'file'});
  update();
 }
 async function holdStop(cancel=false,reason=''){
@@ -2127,12 +2136,13 @@ async function uploadHeldClip(h,duration){
   const r=await personalFetch('/transcribe',{method:'POST',headers:{'X-Atom':'1'},body:form,signal:h.controller.signal});
   const d=await r.json();if(!r.ok)throw Error(d.error||'文字起こしエラー '+r.status);
   recordSpeechCost(h.metrics,'gpt-transcribe',Number.isFinite(d.seconds)?d.seconds:duration/1000);
+  h.metrics.recognitions.push({id:h.id,source:'file',at:new Date().toISOString(),apiRaw:typeof d.rawText==='string'?d.rawText:null,normalized:d.text,model:d.model||'gpt-transcribe',input:d.input||null,seconds:Number.isFinite(d.seconds)?d.seconds:duration/1000,ms:Math.round(performance.now()-t),capture:{mime:blob.type,bytes:blob.size,peak:h.peak,voicedSamples:h.voiced}});
   if(h.cancelled||document.hidden)return;
   const text=String(d.text||'').trim();
   $('latency').textContent='文字起こし '+((performance.now()-t)/1000).toFixed(2)+'秒';
   if(!text)message('文字起こし結果がありません');
   completeHeld(h,text);
- }catch(e){if(!h.cancelled&&!document.hidden){completeHeld(h,'',true);message(e.message||'文字起こしに失敗しました。自動再試行しません')}}
+ }catch(e){if(!h.cancelled&&!document.hidden){trackRecording(h.metrics);h.metrics.recognitions.push({id:h.id,source:'file',model:'gpt-transcribe',error:true,at:new Date().toISOString()});completeHeld(h,'',true);message(e.message||'文字起こしに失敗しました。自動再試行しません')}}
  finally{clearTimeout(h.uploadTimeout);h.parts=[];if(!h.completed)completeHeld(h,'')}
 }
 // The local prefix remains recording until the remote data channel is ready.
@@ -2843,7 +2853,8 @@ async function sendTransfer(text,automatic,{clear=false}={}){
 }
 $('cancelSend').onclick=()=>{if(writing){stopAfterBlock=true;$('cancelSend').disabled=true;$('hint').textContent='現在の区間終了後に中止します'}};
 $('send').onclick=()=>{if(!$('send').disabled)sendTransfer(currentOutput(true),true,{clear:true})};
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){labStopMic(true);labWork?.controller.abort()}if(document.hidden&&liveMode){liveStopAuto('画面が非表示になったため停止しました');if(writing)stopAfterBlock=true;if(usesHold())cancelHoldPipeline();else if(recording)stop(false);else if(starting||finishing){session++;cleanup()}}else if(!document.hidden&&savedAccessCode&&!connectionCurrent())void renewSavedConnection()});
 window.addEventListener('storage',e=>{if((e.key===CONNECTION_CODE_KEY||e.key===null)&&savedAccessCode&&readSavedCode(serverURL)!==savedAccessCode){savedAccessCode='';clearConnectionSession();pauseAuto('別のタブでAI接続が変更されました');if(liveMode)liveStopAuto('');update()}});
-window.addEventListener('pagehide',()=>{clearLiveInfo();if(liveMode)liveStopAuto();liveSession?.close();liveRows.length=0;stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
+window.addEventListener('pagehide',()=>{labStopMic(true);labWork?.controller.abort();clearLiveInfo();if(liveMode)liveStopAuto();liveSession?.close();liveRows.length=0;sessionRecordingLog.length=0;$('diagnosticJson').value='';stopAfterBlock=true;referralController?.abort();stopMetricWatch();stopEncodingWatch();setAutoMode(false);history=[];$('historyList').replaceChildren();$('historyCount').textContent='履歴 0';if($('history').open)$('history').close();scheduler.stop();$('corrected').value='';if(usesHold())cancelHoldPipeline();else if(recording&&!micOnly)addCost((performance.now()-started)/60000*.017);session++;recording=false;cleanup();device?.gatt.disconnect();field.value='';$('before').textContent='';cloudWarnings=[];scheduler.reset()});
+${labClient.replace('__ATOM_LAB_PROMPT__',()=>JSON.stringify(transcriptionPrompt))}
 </script></body></html>`;

@@ -13,7 +13,7 @@ const req=(p,b,origin=site)=>new Request(site+p,{method:'POST',headers:{...ident
 const get=async(p,env={})=>p==='/'?new Response(view):worker.fetch(new Request(site+p,{headers:identity}),env);
 let r=await get('/');const html=await r.text();assert.equal(r.status,200);new Function(html.split('<script>')[1].split('</script>')[0]);
 assert.deepEqual(await (await get('/status')).json(),{protocol:1,enabled:false,configured:false,needsLogin:false});
-assert.deepEqual(await (await get('/status',{OPENAI_API_KEY:'mock'})).json(),{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false});
+assert.deepEqual(await (await get('/status',{OPENAI_API_KEY:'mock'})).json(),{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false,transcriptionLab:1});
 assert.equal((await worker.fetch(new Request(site+'/status'),{})).status,403);
 assert.equal((await worker.fetch(req('/proof',{text:'ABC'},'https://foreign.test'),{OPENAI_API_KEY:'mock'})).status,403);
 assert.equal((await worker.fetch(req('/proof',{text:'ABC'}),{})).status,503);
@@ -572,22 +572,29 @@ smokeNodes.get('liveMove').onclick();assert.equal(smokeApp.getMode(),false);asse
 console.log('Whole-page startup, workflow switch, interim -> unique finalized bubble, and unsent handoff to summary passed.');
 
 // Bounded recording route: auth and size/format guards; no client secrets.
-function audioReq({origin=site,auth=true,type='audio/mp4',size=512}={}){
- const form=new FormData();form.append('file',new Blob([new Uint8Array(size)],{type}),'dictation.m4a');form.append('terms','CAG、PCI、CAG\r\n<無効>');
+function audioReq({origin=site,auth=true,type='audio/mp4',size=512,lab,labPrompt,terms='CAG、PCI、CAG\r\n<無効>'}={}){
+ const form=new FormData();form.append('file',new Blob([new Uint8Array(size)],{type}),'dictation.m4a');form.append('terms',terms);if(lab!==undefined)form.append('lab',lab);if(labPrompt!==undefined)form.append('lab_prompt',labPrompt);
  return new Request(site+'/transcribe',{method:'POST',headers:{...(auth?identity:{}),Origin:origin,'X-Atom':'1'},body:form})
 }
-let audioCalls=0,audioResult='  模擬文章です。 ';
+let audioCalls=0,audioResult='  模擬文章です。 ',expectedAudioPrompt=sharedTranscriptionPrompt,expectedAudioTerms=['CAG','PCI'];
 globalThis.fetch=async(url,opts)=>{
- audioCalls++;assert.equal(url,'https://api.openai.com/v1/audio/transcriptions');assert.equal(opts.body.get('model'),'gpt-transcribe');assert.match(opts.body.get('prompt'),/体言止め/);assert.equal(opts.body.get('prompt'),sharedTranscriptionPrompt);assert.match(opts.body.get('prompt'),/体言止め.*句点なし.*通常文.*句点あり/);assert.equal(opts.body.get('file').name,'dictation.m4a');assert.equal(opts.body.get('file').type,'audio/mp4');assert.deepEqual(opts.body.getAll('languages[]'),['ja']);assert.deepEqual(opts.body.getAll('keywords[]'),['CAG','PCI']);assert(!opts.headers['Content-Type']);return Response.json({text:audioResult,usage:{type:'duration',seconds:3.2}})
+ audioCalls++;assert.equal(url,'https://api.openai.com/v1/audio/transcriptions');assert.equal(opts.body.get('model'),'gpt-transcribe');assert.equal(opts.body.get('prompt'),expectedAudioPrompt);assert.equal(opts.body.get('file').name,'dictation.m4a');assert.equal(opts.body.get('file').type,'audio/mp4');assert.deepEqual(opts.body.getAll('languages[]'),['ja']);assert.deepEqual(opts.body.getAll('keywords[]'),expectedAudioTerms);assert(!opts.headers['Content-Type']);return Response.json({text:audioResult,usage:{type:'duration',seconds:3.2}})
 };
 assert.equal((await worker.fetch(audioReq({auth:false}),env)).status,401);
 assert.equal((await worker.fetch(audioReq({origin:'https://evil.test'}),env)).status,403);
 assert.equal((await worker.fetch(audioReq({type:'text/plain'}),env)).status,400);
 assert.equal((await worker.fetch(audioReq({size:8}),env)).status,400);
 assert.equal((await worker.fetch(audioReq(),{})).status,503);assert.equal(audioCalls,0);
-assert.deepEqual(await (await worker.fetch(audioReq(),env)).json(),{text:'模擬文章です。',seconds:3.2,model:'gpt-transcribe'});assert.equal(audioCalls,1);
+assert.deepEqual(await (await worker.fetch(audioReq(),env)).json(),{text:'模擬文章です。',rawText:audioResult,seconds:3.2,model:'gpt-transcribe',input:{prompt:sharedTranscriptionPrompt,keywords:['CAG','PCI'],languages:['ja'],mime:'audio/mp4',bytes:512}});assert.equal(audioCalls,1);
 audioResult='完全房室ブロック。';assert.equal((await (await worker.fetch(audioReq(),env)).json()).text,'完全房室ブロック');assert.equal(audioCalls,2);
 audioResult='完全房室ブロックを認めました。';assert.equal((await (await worker.fetch(audioReq(),env)).json()).text,audioResult);assert.equal(audioCalls,3);
+assert.equal((await worker.fetch(audioReq({lab:'1',labPrompt:'x'.repeat(1001)}),env)).status,400);
+assert.equal((await worker.fetch(audioReq({lab:'0',labPrompt:''}),env)).status,400);assert.equal(audioCalls,3);
+let labResult=await (await worker.fetch(audioReq({labPrompt:'ignored'}),env)).json();assert.equal(labResult.input.prompt,sharedTranscriptionPrompt);assert.equal(labResult.labVersion,undefined);
+expectedAudioPrompt='検証用';expectedAudioTerms=['房室ブロック'];
+labResult=await (await worker.fetch(audioReq({lab:'1',labPrompt:expectedAudioPrompt,terms:'房室ブロック'}),env)).json();assert.equal(labResult.labVersion,1);assert.equal(labResult.rawText,audioResult);assert.equal(labResult.input.prompt,expectedAudioPrompt);
+expectedAudioPrompt=null;expectedAudioTerms=[];
+labResult=await (await worker.fetch(audioReq({lab:'1',labPrompt:'',terms:''}),env)).json();assert.equal(labResult.input.prompt,'');assert.deepEqual(labResult.input.keywords,[]);assert.equal(audioCalls,6);
 console.log('Hold-to-talk file endpoint: authenticated, configured origin, format/size checks and current transcription model passed.');
 
 // Run hold-to-talk on the full existing UI with mocked microphone,
@@ -626,15 +633,16 @@ function heldMock(saved={care:false,nativeVersion:1,speedDefaultVersion:1},realt
   assert.equal(path,'/transcribe');uploads.push(opts.body);return new Promise(resolve=>apiGates.push(resolve))
  };
  const prefsStorage=storage(saved);
- const app=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio','performance','setInterval','clearInterval','sendCalls','sendGate',client+`;return {getRows:()=>liveRows,getPrefs:()=>({...settings}),getOutput:currentOutput,getManualOutput:()=>currentOutput(true),proofActive:()=>scheduler.active,holdStart,holdStop,start,stop,setWorkflow,setRecordMode,usesHold,renderLive,state:()=>({starting,recording,finishing,liveArmed,held:!!held,locked:!!held?.locked,streaming:!!held?.rtc?.active,warm:!!warmMic,waiting:holdJobs.size,reviewing:!!liveSession?.reviewing}),releaseWarmMic,cancelHoldPipeline,setProof:on=>settings.holdProof=on,arm:()=>{encodingReady=true;rx=shortRx=shortAck={};sendTransfer=async text=>{sendCalls.push(text);return sendGate()};liveArmed=true;update()}};`)(doc,win,nav,{host:'atom.test',pathname:'/'},prefsStorage,fakeFetch,()=>0,1,{now:()=>clock},fn=>{intervals.set(++seq,fn);return seq},id=>intervals.delete(id),sendCalls,()=>holdSend?new Promise(resolve=>sendGates.push(resolve)):true);
+ const app=new Function('document','window','navigator','location','localStorage','fetch','requestAnimationFrame','devicePixelRatio','performance','setInterval','clearInterval','sendCalls','sendGate',client+`;return {getLog:sessionDiagnosticLog,getRows:()=>liveRows,getPrefs:()=>({...settings}),getOutput:currentOutput,getManualOutput:()=>currentOutput(true),proofActive:()=>scheduler.active,holdStart,holdStop,start,stop,setWorkflow,setRecordMode,usesHold,renderLive,state:()=>({starting,recording,finishing,liveArmed,held:!!held,locked:!!held?.locked,streaming:!!held?.rtc?.active,warm:!!warmMic,waiting:holdJobs.size,reviewing:!!liveSession?.reviewing}),releaseWarmMic,cancelHoldPipeline,setProof:on=>settings.holdProof=on,arm:()=>{encodingReady=true;rx=shortRx=shortAck={};sendTransfer=async text=>{sendCalls.push(text);return sendGate()};liveArmed=true;update()}};`)(doc,win,nav,{host:'atom.test',pathname:'/'},prefsStorage,fakeFetch,()=>0,1,{now:()=>clock},fn=>{intervals.set(++seq,fn);return seq},id=>intervals.delete(id),sendCalls,()=>holdSend?new Promise(resolve=>sendGates.push(resolve)):true);
  const tick=(n=14)=>{for(let i=0;i<n;i++){clock+=35;for(const f of intervals.values())f()}};
- const result=async(text,i=0)=>{apiGates.splice(i,1)[0](Response.json({text,seconds:.5}));await flushTick()};
+ const result=async(text,i=0)=>{apiGates.splice(i,1)[0](Response.json({text,rawText:' '+text+' ',seconds:.5,model:'gpt-transcribe',input:{prompt:sharedTranscriptionPrompt,keywords:[],languages:['ja'],mime:'audio/mp4',bytes:512}}));await flushTick()};
  return {app,doc,nodes,events,winEvents,uploads,tracks,sendCalls,proofCalls,referralCalls,peers,clones,prefsStorage,rtcStats:()=>({tokenCalls,rtcCalls}),delayToken:()=>{let release;tokenGate=new Promise(r=>release=r);return release},rtEvent:v=>peers.at(-1).channel.onmessage({data:JSON.stringify(v)}),finishReferral:async(text)=>{referralGates.shift()(Response.json({text,model:"gpt-5.4",cost:0}));await flushTick()},tick,result,delaySend:()=>holdSend=true,finishSend:async()=>{sendGates.shift()(true);await flushTick()},finishProof:async(text)=>{proofGates.shift()(Response.json({text,model:'gpt-5.4-mini',cost:0}));await flushTick()},silence:()=>rms=0,speak:()=>rms=.04,delayMic:()=>{let release;micGate=new Promise(r=>release=r);return release},setProof:p=>proofResponse=p}
 }
 const hold=heldMock();await flushTick();hold.app.setWorkflow(true);assert(hold.app.usesHold());
 hold.app.arm();await hold.app.holdStart();assert(hold.app.state().recording);hold.tick();assert.equal(hold.uploads.length,0);assert.equal(hold.sendCalls.length,0);
 const heldDone=hold.app.holdStop();await flushTick();assert.equal(hold.uploads.length,1);assert(!hold.tracks[0].stopped);assert(hold.app.state().warm);assert.equal(hold.sendCalls.length,0);
 await hold.result('テストです。');await heldDone;assert.deepEqual(hold.sendCalls,['テストです。']);assert(hold.app.state().liveArmed);assert.equal(hold.app.getRows()[0].state,'sent');assert(!hold.app.state().held);
+const holdDiagnostic=hold.app.getLog();assert.equal(holdDiagnostic.recordings.length,1);assert.equal(holdDiagnostic.recordings[0].recognitions[0].apiRaw,' テストです。 ');assert.equal(holdDiagnostic.rows[0].displayed,'テストです。');assert.equal(holdDiagnostic.rows[0].state,'sent');
 const firstRecording=hold.app.getRows()[0].recordingMetrics;assert.equal(firstRecording.audio.length,1);assert.equal(firstRecording.audio[0].seconds,.5);assert(!firstRecording.open&&!firstRecording.pending);hold.nodes.get('liveList').children[0].children[1].onclick();assert.match(hold.nodes.get('liveInfoRoute').textContent,/録音単位の概算[\s\S]*音声認識 ¥0\.006[\s\S]*長押し録音 0\.5秒[\s\S]*AI校閲 未使用[\s\S]*合計 ¥0\.006/);hold.nodes.get('closeLiveInfo').onclick();assert(Math.abs([...hold.prefsStorage.costs.values()].reduce((n,x)=>n+Number(x),0)-.005625)<1e-10);
 // Second independent hold, identical speech is intentional, not duplicated by events.
 const warmStart=hold.app.holdStart();assert(hold.app.state().recording);await warmStart;assert.equal(hold.tracks.length,1);hold.tick();const second=hold.app.holdStop();await flushTick();await hold.result('テストです。');await second;assert.deepEqual(hold.sendCalls,['テストです。','テストです。']);

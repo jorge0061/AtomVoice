@@ -22,7 +22,7 @@ assert.equal(calls.length,0);
 const auth=await call('/auth/session',{body:{accessCode:code}});assert.equal(auth.status,200);
 const {token,expiresAt}=await auth.json();assert.equal(typeof token,'string');assert(expiresAt-Math.floor(Date.now()/1000)<=43200);assert(expiresAt>Date.now()/1000);
 assert(!JSON.stringify({token,expiresAt}).includes(code));assert(!JSON.stringify({token,expiresAt}).includes(env.OPENAI_API_KEY));
-let status=await (await call('/status',{method:'GET',token})).json();assert.deepEqual(status,{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false});
+let status=await (await call('/status',{method:'GET',token})).json();assert.deepEqual(status,{protocol:1,enabled:true,configured:true,needsLogin:false,proofModels:['gpt-5.4-mini','gpt-5.4','gpt-6.2-sol','auto','auto-jev'],jevConfigured:false,transcriptionLab:1});
 assert.deepEqual(await (await call('/status',{method:'GET'})).json(),{protocol:1,enabled:false,configured:true,needsLogin:true});
 const tamper=token.slice(0,-2)+(token.slice(-2)==='AA'?'BB':'AA');
 for(const params of [{token:tamper},{token,base:'https://other.owner.workers.dev'}])assert.equal((await call('/proof',{...params,body:{text:'test'}})).status,401);
