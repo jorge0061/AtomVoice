@@ -1,0 +1,117 @@
+name: Review and sign firmware
+run-name: 'OTA ${{ inputs.build_number }} / run ${{ inputs.build_run }} / publish=${{ inputs.publish }}'
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Build unsigned AtomText run ID
+        required: true
+        type: string
+      source_sha:
+        description: Full source commit SHA (40 hex)
+        required: true
+        type: string
+      image_sha256:
+        description: Exact SHA-256 from verified unsigned build (64 hex)
+        required: true
+        type: string
+      build_number:
+        description: OTA build number
+        required: true
+        type: string
+      release_notes:
+        description: Release notes, one line
+        required: true
+        type: string
+      publish:
+        description: Publish to main after signature verification
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: firmware-production-signing
+  cancel-in-progress: false
+env:
+  BUILD_RUN: ${{ inputs.build_run }}
+  SOURCE_SHA: ${{ inputs.source_sha }}
+  IMAGE_SHA256: ${{ inputs.image_sha256 }}
+  BUILD_NUMBER: ${{ inputs.build_number }}
+  RELEASE_NOTES: ${{ inputs.release_notes }}
+  PUBLISH: ${{ inputs.publish }}
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require locked signing branch and original repository
+        run: |
+          test "$GITHUB_REPOSITORY" = "jorge0061/AtomVoice"
+          test "$GITHUB_REF" = "refs/heads/firmware-signing"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate source run, bytes and digest (no signing secret)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 firmware/release-tools/release.py preflight --out approved-image
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: approved-unsigned-image
+          path: approved-image/AtomText.ino.bin
+          if-no-files-found: error
+          retention-days: 3
+  sign:
+    needs: preflight
+    if: github.ref == 'refs/heads/firmware-signing' && github.repository == 'jorge0061/AtomVoice'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: firmware-production-signing
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: approved-unsigned-image
+          path: approved-image
+      - name: Sign and independently verify with existing public key
+        env:
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
+        run: python3 firmware/release-tools/release.py sign --image approved-image/AtomText.ino.bin --out signed-package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-atomota
+          path: signed-package/*.atomota
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: sign
+    if: inputs.publish == true && github.ref == 'refs/heads/firmware-signing' && github.repository == 'jorge0061/AtomVoice'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: release
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signed-atomota
+          path: signed-package
+      - name: Verify signature, freshness and unchanged firmware sources; publish
+        run: python3 trusted/firmware/release-tools/release.py publish --package-dir signed-package --checkout release

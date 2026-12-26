@@ -12,3 +12,5 @@
 - 不審な利用を検知した場合はAPIキーを失効し、接続コードをローテーションしてWorkerを停止/更新し、利用者へ連絡する。アクセスコードをログやIssueに添付しない。
 
 
+
+- クラウド署名は `firmware-signing` 固定ブランチと `firmware-production-signing` Environment Secret、所有者による承認に限定する。通常ビルドには秘密鍵を渡さない。署名ブランチや承認設定をAIが変更・承認しないこと。GitHub Secretsは承認済み実行環境から利用可能であり、非抽出型KMSとは異なる。鍵登録前に保護を確認し、[署名手順](docs/FIRMWARE-SIGNING.md) を遵守する。
