@@ -1203,6 +1203,7 @@ assert.throws(()=>otaParser.parseOtaPackage(manifestBytes,1002));assert.throws((
 const mismatch=manifestBytes.slice();mismatch[0]=0;assert.throws(()=>otaParser.parseOtaPackage(mismatch,1001));
 assert.deepEqual([...otaParser.otaDataFrame(Uint8Array.of(10,20,30,40),2,2)],[2,2,0,0,0,30,40]);
 assert.deepEqual(otaParser.otaStatusParse('V|1002|PENDING'),{build:1002,pending:true});assert.deepEqual(otaParser.otaStatusParse('V|1001|OK'),{build:1001,pending:false});assert.equal(otaParser.otaStatusParse('ERR|SIGNATURE'),null);
+{const r=client.slice(client.indexOf('async function refreshOta(){'),client.indexOf('function otaNote('));assert.match(r,/if\(info\?\.build\)deviceBuild=info\.build;/,'identity firmware must learn its build from OTA status');}
 assert.match(html,/Atom本体の更新/);assert.match(html,/type="file" accept=".atomota"/);
 console.log('OTA signed package format, build monotonicity, length, offset and status checks passed.');
 

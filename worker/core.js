@@ -2748,6 +2748,8 @@ async function refreshOta(){
   try{let val=await readString(otaStatusChar);let info=otaStatusParse(val);
    if(!info&&!otaBusy&&val.startsWith('ERR|')){await otaWriteRaw(otaWriteChar,Uint8Array.of(4));info=otaStatusParse(await readString(otaStatusChar))}
    otaInfo=info;
+   // Identity-capable firmware skips CFG|VERSION; the OTA status carries the running build.
+   if(info?.build)deviceBuild=info.build;
   }catch{}
  }
  renderOta();
