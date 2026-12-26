@@ -100,7 +100,7 @@ inline bool allowed(uint16_t u) {
     (u>=0xff01&&u<=0xff9f)||(u>=0x370&&u<=0x3ff)||u==0xb1||u==0xd7||u==0x2103;
 }
 inline bool utf8(const uint8_t *p,size_t n,uint16_t *out,size_t &count) {
-  count=0;bool visible=false;
+  count=0;bool visible=false,breaksOnly=true;
   for(size_t i=0;i<n;){
     uint32_t u=p[i++];
     if(u>=0xc2&&u<=0xdf){
@@ -114,9 +114,11 @@ inline bool utf8(const uint8_t *p,size_t n,uint16_t *out,size_t &count) {
     if(u=='\r'){if(i<n&&p[i]=='\n')i++;u='\n';}
     else if(u=='\t')u=' ';
     if(!allowed(u)||count>=MAX_CHARS)return false;
-    out[count++]=(uint16_t)u;if(u!=' '&&u!='\n'&&u!=0x3000)visible=true;
+    out[count++]=(uint16_t)u;if(u!=' '&&u!='\n'&&u!=0x3000)visible=true;if(u!='\n')breaksOnly=false;
   }
-  return visible;
+  // OTA 1008: a transfer of line breaks alone (the console's line-break button) is valid;
+  // spaces alone, or spaces mixed with breaks, are still rejected.
+  return visible||(count>0&&breaksOnly);
 }
 inline bool decode(const char *s,size_t n,uint16_t *out,size_t &count) {
   if(!n||n>MAX_B64||n%4)return false;

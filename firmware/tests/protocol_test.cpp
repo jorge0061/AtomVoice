@@ -30,7 +30,7 @@ int main(){
   assert(versionCommand((const uint8_t*)"CFG|VERSION",11));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIONX",12));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIO",10));
-  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1007"));
+  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1008"));
   // Explicit Windows IME OFF down/hold/up once, settle; no key in Mac mode.
   for(int mode=0;mode<=2;++mode){
     std::vector<unsigned> events;
@@ -110,6 +110,9 @@ int main(){
   assert(feed(a,packet(123456,1,1,b64encode(u8"心不全\r\n胸痛なし\n\nLVEF35%")),out,count)==Assembly::READY);
   assert(std::u16string(out,out+count)==u"心不全\n胸痛なし\n\nLVEF35%");
   assert(feed(a,packet(123456,1,1,b64encode("\r\n\n ")),out,count)==Assembly::BAD);
+  {Assembly b;assert(feed(b,packet(123457,1,1,b64encode("\n")),out,count)==Assembly::READY&&count==1&&out[0]=='\n');}
+  {Assembly b;assert(feed(b,packet(123458,1,1,b64encode("\r\n\n")),out,count)==Assembly::READY&&count==2);}
+  {Assembly b;assert(feed(b,packet(123459,1,1,b64encode("  ")),out,count)==Assembly::BAD);}
   assert(!allowed('\t')&&!allowed('\r')&&allowed('\n'));
   // Auto and manual modes must be explicit and must never mix within a transfer.
   std::string auto1="AT2|456789|1|1|QUJDIDEyMw==|END";

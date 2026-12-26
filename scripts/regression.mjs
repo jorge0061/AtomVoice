@@ -304,7 +304,7 @@ async function simulate(statuses,{clear=true,changed=false,text='心不全',canc
  const field={value:text}, el={hint:{textContent:''},cancelSend:{},measure:{textContent:''}};
  let tick=0;
  const fn=new Function('deps',`
-  let {field,el,history,list,speedBusy,changed,statuses,splitTransfer,automaticPackets,cancelAfter,metricSamples,deviceText}=deps;const settings={encoding:'D'};
+  let {field,el,history,list,speedBusy,changed,statuses,splitTransfer,automaticPackets,cancelAfter,metricSamples,deviceText}=deps;const settings={encoding:'D'};let deviceBuild=1008;
   let rx={},ack={readValue:async()=>new DataView(Uint8Array.of(0).buffer)},shortRx={},shortAck={},otaBusy=false,writing=false,autoEligible=true,lineSupported=true,encodingReady=true,metricChar=metricSamples.length?{}:null,metricReadInFlight=null,encodingReadInFlight=null,stopAfterBlock=false;
   const stopMetricWatch=()=>{},readMetric=async()=>metricSamples.shift()||null,showNewMetric=()=>false,watchManual=()=>{},displayMetric=m=>{deps.metric=m};
   const $=s=>el[s],update=()=>{},message=()=>{},pauseAuto=s=>{deps.paused=s};
@@ -330,6 +330,7 @@ assert.equal(Buffer.from(newlinePayload.slice(1,-1).flatMap(x=>x.slice(1))).toSt
 const newlineAuto=autoPackets('心不全\r\n胸痛なし\n\nLVEF35%',123459);
 assert.equal(Buffer.from(newlineAuto.frames.map(f=>f.split('|')[4]).join(''),'base64').toString('utf8'),'心不全\n胸痛なし\n\nLVEF35%');
 assert.throws(()=>packets('\n\n'));
+assert.equal(Buffer.from(autoPackets('\n',123459).frames.map(f=>f.split('|')[4]).join(''),'base64').toString('utf8'),'\n');assert.deepEqual(splitter('\r\n\n').blocks,['\n\n']);assert.throws(()=>splitter(' '));
 console.log('CRLF/CR/LF preservation, consecutive linebreaks, tabs to spaces and whitespace-only rejection passed.');
 
 const metrics=new Function('el', "const $=()=>el;"+client.slice(client.indexOf('function parseMetric('),client.indexOf('function watchManual('))+";return {parseMetric,displayMetric,showNewMetric}")({});

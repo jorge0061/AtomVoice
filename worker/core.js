@@ -1525,11 +1525,19 @@ const liveRows=[];
 // Line-break markers. The device types a newline only together with visible
 // text, so a break joins the end of the preceding unsent text, or the start of
 // the next text when everything before it has already been typed.
-let lineBreakSerial=0,leadBreak=null,liveCommitsSent=0,liveCommitsAcked=0;
+let lineBreakSerial=0,leadBreak=null,liveCommitsSent=0,liveCommitsAcked=0,deviceBuild=0;
+// OTA 1008+ types a break alone, right after the preceding text has been typed.
+function sendBreakAlone(marker){
+ marker.text='\n'.repeat(marker.count||1);marker.sendable=true;marker.waitingNext=false;
+ if(liveSession?.auto){marker.state='queued';liveSession.pump();return}
+ if(liveArmed&&liveCanSend()){marker.state='sending';void sendTransfer(marker.text,true).then(ok=>{marker.state=ok?'sent':'unknown';renderLive()});return}
+ marker.state='unsent'
+}
 function applyLineBreak(marker){
  const i=liveRows.indexOf(marker);if(i>=0)liveRows.splice(i,1);
  const last=[...liveRows].reverse().find(r=>!r.lineBreak);
  if(last&&['queued','unsent'].includes(last.state)){last.text+='\n';marker.attachedTo=last;marker.waitingNext=false;liveRows.push(marker)}
+ else if(deviceBuild>=1008&&lineSupported){liveRows.push(marker);sendBreakAlone(marker)}
  else if(leadBreak&&liveRows.includes(leadBreak)){leadBreak.count=(leadBreak.count||1)+1}
  else{leadBreak=marker;marker.waitingNext=true;liveRows.push(marker)}
  renderLive()
@@ -1541,7 +1549,7 @@ function prefixLineBreak(row){
  leadBreak=null;return row
 }
 function breakLabel(row){
- const t=row.attachedTo,n=(row.count||1)>1?' ×'+row.count:'';
+ const t=row.sendable?row:row.attachedTo,n=(row.count||1)>1?' ×'+row.count:'';
  if(t)return '↵ 改行'+n+' · '+(t.state==='sent'?'入力処理済み':t.state==='queued'?'送信待ち':t.state==='sending'?'入力中':t.state==='unsent'?'未送信の文に含む':t.state==='moved'?'テキストへ移動済み':'結果不明');
  return '↵ 改行'+n+' · '+(row.waitingNext?'次の文の前に入力':'前の文の確定待ち')
 }
@@ -2368,6 +2376,8 @@ function deviceText(text,encoding){
 }
 function splitTransfer(text){
  const normalized=text.replace(/\r\n?/g,'\n').replace(/\t/g,' ');
+ // OTA 1008 and later accept a transfer of line breaks alone.
+ if(/^\n{1,20}$/.test(normalized))return {normalized,blocks:[normalized]};
  if(!normalized.trim()||/[^\n\x20-\x7e\u3000-\u30ff\u4e00-\u9fff\uff01-\uff9f\u0370-\u03ff±×℃]/.test(normalized))throw Error('絵文字など一部の記号は未対応です。文章を確認してください。');
  // Each firmware transaction needs at least one visible character. Find valid
  // boundaries without losing space/newline runs or sending unsupported data.
@@ -2389,7 +2399,7 @@ function packets(s){
  const list=[[1,s.length&255,s.length>>8,h&255,h>>8]];for(let i=0;i<a.length;i+=18)list.push([2,...a.slice(i,i+18)]);return [...list,[3]]
 }
 function automaticPackets(text,id,chunk=120){
- const normalized=text.replace(/\r\n?/g,'\n').replace(/\t/g,' ');packets(normalized);
+ const normalized=text.replace(/\r\n?/g,'\n').replace(/\t/g,' ');if(!/^\n{1,20}$/.test(normalized))packets(normalized);
  const data=new TextEncoder().encode(normalized);
  let bytes='';for(const v of data)bytes+=String.fromCharCode(v);
  const encoded=btoa(bytes),total=Math.ceil(encoded.length/chunk);
@@ -2441,7 +2451,7 @@ function watchManual(baseline,total){
  }
  metricTimer=setTimeout(poll,350);
 }
-function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
+function bleDown(){otaStatusChar=otaWriteChar=null;otaInfo=null;deviceBuild=0;if(liveMode)liveStopAuto('Bluetooth接続が切れました。自動送信を停止しました');stopMetricWatch();stopEncodingWatch();encodingChar=null;encodingReadInFlight=null;buttonEncodingSupported=false;macEncodingSupported=false;metricChar=null;$('measure').hidden=true;rx=ack=shortRx=shortAck=null;speedSupported=null;lineSupported=false;hexSupported=false;encodingReady=false;pauseAuto('');activeDeviceRecord=null;displayDeviceConnection(null);$('hint').textContent='';update()}
 async function detectCaps(){
  lineSupported=false;hexSupported=false;buttonEncodingSupported=false;macEncodingSupported=false;encodingReady=false;
  if(!shortRx||!shortAck)return;
@@ -2547,7 +2557,7 @@ async function connectAtomGatt(selected,expected=null,allowOtaRollback=false){
    if(!before.byteLength||before.getUint8(0)!==3){
     try{qAck=await svc.getCharacteristic(uuid(4));qRx=await svc.getCharacteristic(uuid(3));await writeString(qRx,'CFG|VERSION');version=await readString(qAck)}catch{}
    }
-   const match=/^VER\|C124\|OTA(\d+)$/.exec(version);
+   const match=/^VER\|C124\|OTA(\d+)$/.exec(version);deviceBuild=match?Number(match[1]):0;
    const isNew=match&&Number(match[1])>=1003;
    if(isNew){
     await writeString(qRx,'CFG|DEVICE');
@@ -2869,7 +2879,8 @@ $('autoSend').onclick=()=>{
  update()
 };
 async function sendTransfer(text,automatic,{clear=false}={}){
- if(otaBusy||!encodingReady||!rx||writing||speedBusy||!text.trim()||(automatic&&(!shortRx||!shortAck)))return false;
+ const lineOnly=automatic&&deviceBuild>=1008&&/^\n{1,20}$/.test(String(text).replace(/\r\n?/g,'\n'));
+ if(otaBusy||!encodingReady||!rx||writing||speedBusy||(!text.trim()&&!lineOnly)||(automatic&&(!shortRx||!shortAck)))return false;
  if(settings.encoding!=='M')text=deviceText(text,settings.encoding);
  if(/[\r\n]/.test(text)&&!lineSupported){pauseAuto('改行入力には本体の更新が必要です');update();return false}
  let manual,transfer;

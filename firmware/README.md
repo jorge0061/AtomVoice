@@ -1,6 +1,6 @@
 # AtomText firmware — C124
 
-Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 added test-only IME ON and ON-then-toggle candidates. OTA 1006 removes all IME configuration and restores fixed IME OFF. OTA 1007 derives the idle LED from the authenticated Bluetooth link and pairing window, without waiting for a text transfer. The source is a release candidate until compiled, signed and verified on hardware.
+Target: M5Stack ATOM S3 Lite, 4 MB ESP32-S3. OTA 1004 adds configurable Windows IME OFF diagnostics and PIN-less LE Secure Connections Just Works pairing. OTA 1005 added test-only IME ON and ON-then-toggle candidates. OTA 1006 removes all IME configuration and restores fixed IME OFF. OTA 1007 derives the idle LED from the authenticated Bluetooth link and pairing window, without waiting for a text transfer. OTA 1008 accepts a transfer of line breaks alone (the console's line-break button); spaces alone are still rejected. The source is a release candidate until compiled, signed and verified on hardware.
 
 ## Build / release
 
