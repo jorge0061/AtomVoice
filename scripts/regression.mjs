@@ -435,6 +435,8 @@ const editorMarkup=html.slice(html.indexOf('<section class="card" id="editor">')
 assert.ok(editorMarkup.indexOf('class="tools"')<editorMarkup.indexOf('id="field"'));
 assert(!editorMarkup.includes('id="proof"'));
 assert.ok(editorMarkup.includes('id="openHistory"'),'history button overlays the editor corner');
+assert.ok(editorMarkup.indexOf('id="copy"')<editorMarkup.indexOf('id="paste"'),'paste sits next to copy');
+{const pc=html.slice(html.indexOf("$('paste').onclick"),html.indexOf("$('paste').onclick")+900);assert.match(pc,/clipboard\.readText/);assert.match(pc,/クリップボードが空です/);assert.match(pc,/text\.length>3000/);}
 assert.ok(sendPanel.indexOf('id="proof"')<sendPanel.indexOf('id="referral"')&&sendPanel.indexOf('id="referral"')<sendPanel.indexOf('id="send"'));
 assert.match(html,/\.document-actions\{display:grid;grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);gap:8px;flex-shrink:0;padding:0;border:0\}/);
 assert.match(html,/\.send-actions\{display:grid;grid-template-columns:minmax\(0,1fr\);gap:8px\}/);

@@ -724,7 +724,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <button id="micRelease" hidden class="tool-icon" type="button" aria-label="待機マイクを停止" title="待機マイクを停止"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M9 9v3a3 3 0 0 0 5 2m1-4V5a3 3 0 0 0-6 0v1m-4 5v1a7 7 0 0 0 11 6m3-6v-1m-7 8v3m-3 0h6"/></svg></button>
 <button id="liveClear" class="tool-icon" type="button" aria-label="履歴消去" title="履歴消去" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg></button>
 </div>
-</section><section class="card" id="editor"><div class="tools"><small id="count">0字</small><button id="copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></svg>コピー</button><button id="clear" aria-label="全文消去"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg></button></div><div class="editor-scroll">
+</section><section class="card" id="editor"><div class="tools"><small id="count">0字</small><button id="copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></svg>コピー</button><button id="paste" type="button"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4M9 11h6m-6 4h4"/></svg>ペースト</button><button id="clear" aria-label="全文消去"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg></button></div><div class="editor-scroll">
 <textarea id="field" rows="4" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="文章を入力・貼り付け" aria-label="送信する文章"></textarea>
 <div id="nativeOut" hidden><div class="row"><h2 id="nativeTitle">校閲結果</h2><small id="nativeNote">入力待ち</small></div><textarea id="corrected" rows="3" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="校閲結果" placeholder="校閲結果がここに表示されます。" readonly></textarea></div><div id="partial"></div><details id="diff" hidden><summary>校閲前の文章</summary><div id="before"></div></details>
 </div><div id="numberReview" hidden style="background:#fff2df;border:1px solid #edc88c;border-radius:12px;padding:12px;margin:12px 0;color:#724216"><b>数値の変更・単位の相違があります（手動送信可）</b><div id="numberDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;margin-top:6px"></div><button id="reviewNumbers" class="big" style="background:#80501d;color:white;padding:11px;font-size:14px">数値を確認・確定</button></div><button id="openHistory" class="action" disabled><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 2.2-5.9L3 8m0-5v5h5m4-1v5l3 2"/></svg><span id="historyCount">履歴 0</span></button></section>
@@ -857,7 +857,7 @@ $('editDone').onclick=()=>{document.activeElement?.blur();fitViewport()};
  // Prevent default focus transfer, not the subsequent click.
 function keepEditorFocus(e){
  const active=document.activeElement;
- if((active===field||active===$('corrected'))&&document.querySelector('main').classList.contains('keyboard-edit')&&e.target.closest?.('#send,#autoSend,#editDone,#proof,#referral,#copy,#clear,#reviewNumbers,#cancelSend'))e.preventDefault();
+ if((active===field||active===$('corrected'))&&document.querySelector('main').classList.contains('keyboard-edit')&&e.target.closest?.('#send,#autoSend,#editDone,#proof,#referral,#copy,#paste,#clear,#reviewNumbers,#cancelSend'))e.preventDefault();
 }
 document.addEventListener('pointerdown',keepEditorFocus);
 document.addEventListener('mousedown',keepEditorFocus);
@@ -1271,7 +1271,7 @@ function update(){
  field.readOnly=!native&&(recording||starting||finishing||pending>0||writing)||writing&&!autoMode;
  $('nativeOut').hidden=!nativeProofSelected();
  $('corrected').readOnly=!nativeResult||nativeResult.raw!==field.value||scheduler.busy||writing;
- $('copy').disabled=!out.trim()||writing;
+ $('copy').disabled=!out.trim()||writing;$('paste').disabled=writing||field.readOnly||field.disabled;
  $('cloudRec').hidden=native;
 
  if(native)$('diff').hidden=true;
@@ -1816,6 +1816,19 @@ $('blue').hidden=!!navigator.bluetooth;
 $('blue').href='bluefy://open?url='+location.host+location.pathname;
 function clearDraft(){autoEligible=false;cloudWarnings=[];field.value='';if(isNative())nativeChanged();$('before').textContent='';$('diff').hidden=true;update()}
 $('clear').onclick=()=>{clearDraft();message('');};
+// iOS Safari shows its own "Paste" confirmation; a refusal or missing API falls back to the system menu.
+$('paste').onclick=async()=>{
+ if($('paste').disabled)return;
+ let text='';
+ try{text=await navigator.clipboard.readText()}catch{field.focus();message('ペーストできませんでした。入力欄を長押しして「ペースト」を選んでください');return}
+ text=String(text||'').replace(/\r\n?/g,'\n');
+ if(!text){message('クリップボードが空です');return}
+ const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+ field.setRangeText(text,start,end,'end');message('');field.oninput();
+ // With auto-send on, a paste sends after the normal pause (warnings still block it). Very long clipboard text waits for a manual send.
+ if(autoMode&&text.length>3000){autoEligible=false;clearTimeout(autoTimer);autoTimer=null;message('長い文章なので自動送信を止めました。確認してPC送信を押してください')}
+ else if(autoMode)message('ペーストしました。そのまま自動送信します');
+};
 $('copy').onclick=async()=>{if($('copy').disabled)return;try{await navigator.clipboard.writeText(currentOutput(true));message('コピーしました')}catch{const el=nativeProofSelected()?$('corrected'):field;el.focus();el.select();message('選択した文字をコピーしてください')}};
 function prefs(skipRelease=false){
  if($('pref').disabled||$('settings').open)return;
