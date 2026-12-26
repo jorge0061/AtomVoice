@@ -343,15 +343,10 @@ bool sendKeyReport(uint8_t modifiers,uint8_t key){
   report.modifier=modifiers;report.keycode[0]=key;
   return directHid.SendReport(HID_REPORT_ID_KEYBOARD,&report,sizeof(report));
 }
-bool turboChar(uint16_t u,int mode){
-  if(u<127){
-    uint8_t code=KeyboardLayout_en_US[u];
-    uint8_t mods=0;
-    if(code&0x80){mods|=KEYBOARD_MODIFIER_LEFTSHIFT;code&=~0x80;}
-    if(code&0x40){mods|=KEYBOARD_MODIFIER_RIGHTALT;code&=~0x40;}
-    return code&&sendKeyReport(mods,code)&&sendKeyReport(0,0);
-  }
-  const auto code=mode==2?at1::macCode(u):at1::altCode(u,mode==1);
+bool turboChar(const at1::TextStroke &stroke){
+  if(stroke.directKey)return sendKeyReport(0,stroke.directKey)&&sendKeyReport(0,0);
+  const auto &code=stroke.code;
+  if(!code.len)return false;
   constexpr uint8_t alt=KEYBOARD_MODIFIER_LEFTALT;
   if(!sendKeyReport(alt,0))return false;
   for(size_t i=0;i<code.len;++i){
@@ -367,13 +362,17 @@ uint16_t typeText(bool shortcut,bool automatic=false){
   if(!countChars||!mayType())return 0;
   if(!at1::prepareInput(mode,sendKeyReport,[](unsigned ms){delay(ms);}))return 0;
   for(;i<countChars&&mayType();++i){
-    uint16_t u=buf[i];
+    const auto stroke=at1::textStroke(buf[i],mode);
     if(selected==3){
-      if(!turboChar(u,mode))break;
+      if(!turboChar(stroke))break;
       continue;
     }
-    if(u<127){kb.write((uint8_t)u);delay(selected?2*w:25);continue;}
-    const auto code=mode==2?at1::macCode(u):at1::altCode(u,mode==1);
+    if(stroke.directKey){
+      kb.pressRaw(stroke.directKey);kb.releaseRaw(stroke.directKey);
+      delay(selected?2*w:25);continue;
+    }
+    const auto &code=stroke.code;
+    if(!code.len)break;
     kb.press(KEY_LEFT_ALT);delay(selected?w:15);
     for(size_t j=0;j<code.len;++j){
       uint8_t k=code.keys[j];

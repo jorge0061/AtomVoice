@@ -30,7 +30,7 @@ int main(){
   assert(versionCommand((const uint8_t*)"CFG|VERSION",11));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIONX",12));
   assert(!versionCommand((const uint8_t*)"CFG|VERSIO",10));
-  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1008"));
+  assert(!strcmp(FIRMWARE_VERSION,"VER|C124|OTA1009"));
   // Explicit Windows IME OFF down/hold/up once, settle; no key in Mac mode.
   for(int mode=0;mode<=2;++mode){
     std::vector<unsigned> events;
@@ -71,6 +71,54 @@ int main(){
   mac(0x3002,{0x20,0x27,0x27,0x1f});
   mac(0x00B1,{0x27,0x27,0x05,0x1e});
   mac(0xABCD,{0x04,0x05,0x06,0x07});
+  // Both ordinary and turbo paths consume the same plan. No printable ASCII
+  // character may fall back to a layout-dependent direct HID key.
+  auto strokeKeys=[](uint16_t u,int mode,std::vector<uint8_t> expected){
+    const auto s=textStroke(u,mode);
+    assert(s.directKey==0);
+    assert(std::vector<uint8_t>(s.code.keys,s.code.keys+s.code.len)==expected);
+  };
+  strokeKeys('(',0,{0x5c,0x62});             // 40
+  strokeKeys(')',0,{0x5c,0x59});             // 41
+  strokeKeys(':',0,{0x5d,0x60});             // 58
+  strokeKeys(' ',0,{0x5b,0x5a});             // 32
+  strokeKeys('(',1,{0x57,0x5a,0x60});        // +28
+  strokeKeys(')',1,{0x57,0x5a,0x61});        // +29
+  strokeKeys(':',1,{0x57,0x5b,0x04});        // +3A
+  strokeKeys(' ',1,{0x57,0x5a,0x62});        // +20
+  strokeKeys('(',2,{0x27,0x27,0x1f,0x25});   // 0028
+  strokeKeys(')',2,{0x27,0x27,0x1f,0x26});   // 0029
+  strokeKeys(':',2,{0x27,0x27,0x20,0x04});   // 003A
+  strokeKeys(' ',2,{0x27,0x27,0x1f,0x27});   // 0020
+  // Independently decode every generated printable ASCII stroke using the
+  // HID keypad / main-row usages, including all punctuation, digits and letters.
+  for(int mode=0;mode<=2;++mode){
+    const auto newline=textStroke('\n',mode);
+    assert(newline.directKey==0x28&&newline.code.len==0);
+    for(uint16_t u=32;u<=126;++u){
+      const auto stroke=textStroke(u,mode);
+      assert(stroke.directKey==0&&stroke.code.len>0);
+      if(mode==1)assert(stroke.code.keys[0]==0x57);
+      if(mode==2)assert(stroke.code.len==4);
+      unsigned value=0;
+      for(size_t i=mode==1?1:0;i<stroke.code.len;++i){
+        const uint8_t k=stroke.code.keys[i];
+        unsigned digit=99;
+        if(mode==2){if(k==0x27)digit=0;else if(k>=0x1e&&k<=0x26)digit=k - 0x1e + 1;}
+        else {if(k==0x62)digit=0;else if(k>=0x59&&k<=0x61)digit=k-0x59+1;}
+        if(mode!=0&&k>=0x04&&k<=0x09)digit=k-0x04+10;
+        assert(digit<(mode==0?10u:16u));
+        value=value*(mode==0?10:16)+digit;
+      }
+      assert(value==u);
+    }
+    const auto japanese=textStroke(u'心',mode);
+    const auto existing=mode==2?macCode(u'心'):altCode(u'心',mode==1);
+    assert(japanese.directKey==0&&japanese.code.len==existing.len);
+    assert(!memcmp(japanese.code.keys,existing.keys,existing.len));
+  }
+  assert(textStroke('A',-1).code.len==0&&textStroke('A',3).code.len==0);
+
 
   Assembly a; a.clear();uint16_t out[MAX_CHARS]={};size_t count=0;
   assert(feed(a,"AT1|123456|1|1|QUJDIDEyMw==|END",out,count)==Assembly::READY);

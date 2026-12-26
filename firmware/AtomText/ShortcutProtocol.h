@@ -52,7 +52,7 @@ inline bool prepareInput(int mode,Send send,Wait wait){
   if(!pressed||!released)return false;
   wait(IME_SETTLE_MS);return true;
 }
-// Non-ASCII Windows Alt-code HID keys. Hex starts with keypad plus (0x57).
+// Windows Alt-code HID keys for all printable characters. Hex starts with keypad plus (0x57).
 // Digits use the keypad; A-F use the main keyboard with Alt held.
 struct AltCode { uint8_t keys[6]; size_t len; };
 inline uint8_t digitKey(unsigned digit){return digit==0?0x62:0x59+digit-1;}
@@ -72,6 +72,15 @@ inline AltCode macCode(uint16_t u){
   AltCode result{};
   for(int shift=12;shift>=0;shift-=4)result.keys[result.len++]=mainHexKey((u>>shift)&15);
   return result;
+}
+// Use the selected character-code input method even for ASCII letters, digits,
+// spaces and punctuation. Only the normalized newline uses a layout-independent
+// raw Enter key (tabs continue to normalize to spaces during UTF-8 decoding).
+struct TextStroke { uint8_t directKey; AltCode code; };
+inline TextStroke textStroke(uint16_t u,int mode){
+  if(mode<0||mode>2)return {};
+  if(u=='\n')return {0x28,{}};
+  return {0,mode==2?macCode(u):altCode(u,mode==1)};
 }
 inline bool capsCommand(const uint8_t *p,size_t n){return n==8&&!memcmp(p,"CFG|CAPS",8);}
 inline bool number(const uint8_t *&p,const uint8_t *end,unsigned &n,unsigned max) {
