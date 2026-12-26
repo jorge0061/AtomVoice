@@ -12,6 +12,8 @@ node_modules/
 *.pfx
 *.bin
 *.atomota
+# Signed public release packages are committed by the release workflow (git add without -f).
+!firmware/distribution/*.atomota
 dist/
 # Locally provisioned firmware credentials (the public verification key may be tracked
 # later once the release-signing policy is set; not part of this trial package).
