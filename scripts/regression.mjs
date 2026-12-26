@@ -163,7 +163,7 @@ const jsStatus=await(await get('/status',{...env,...jevEnv})).json();assert.equa
 {
 const batchText='平素より大変お世話になっております。新エコーで評価した。胸痛は認めません。安全帽子ブロックを認めた。経過を報告します。';
 const batchParts=['平素より大変お世話になっております。','新エコーで評価した。','胸痛は認めません。','安全帽子ブロックを認めた。','経過を報告します。'];
-let batchAnswers={},batchHTTP=0,batchSolError=false;
+let batchAnswers={},batchHTTP=0,batchSolError=false,batchStripComma=false;
 function batchScores(n,failed=[]){const a={};for(let i=1;i<=n;i++){a['natural_'+i]={type:'noul',noul:failed.includes(i)?.4:.99};a['suspect_'+i]={type:'noul',noul:failed.includes(i)?.9:.01}}return a}
 globalThis.fetch=async(url,options)=>{
  const body=JSON.parse(options.body);routeCalls.push({url,body});
@@ -171,7 +171,7 @@ globalThis.fetch=async(url,options)=>{
  if(batchSolError)return new Response('',{status:503});
  let raw=body.input[1].content[0].text;
  if(raw.startsWith('{'))raw=JSON.parse(raw).target;
- const text=raw.replaceAll('新エコー','心エコー').replaceAll('安全帽子ブロック','完全房室ブロック');
+ let text=raw.replaceAll('新エコー','心エコー').replaceAll('安全帽子ブロック','完全房室ブロック').replaceAll('量足強水中流','両側胸水貯留');if(batchStripComma)text=text.replace(/[、，,]$/,'');
  return Response.json({status:'completed',output:[{content:[{type:'output_text',text}]}],usage:{input_tokens:1300,input_tokens_details:{cached_tokens:1137,cache_write_tokens:0},output_tokens:40,output_tokens_details:{reasoning_tokens:20}}})
 };
 const batchRun=text=>runRoute({text,model:'auto-jev',clinical:true,hold:true},'/proof',jevEnv);
@@ -197,6 +197,8 @@ batchHTTP=503;heldBatchResult=await batchRun(batchText);assert.equal(routeCalls.
 batchAnswers=batchScores(2);heldBatchResult=await batchRun('平素より大変お世話になっております。えーと、経過をご報告します。');assert.equal(routeCalls.length,2);assert.equal(Object.keys(routeCalls[0].body.questions).length,2);assert.equal(heldBatchResult.batch.segments[1].status,'skipped');
 batchAnswers=batchScores(5,[2]);batchSolError=true;heldBatchResult=await batchRun(batchText);assert.match(heldBatchResult.error,/原文を保持/);assert.equal(routeCalls.length,2);assert(heldBatchResult.cost>0);batchSolError=false;
 const longer=('心エコーで左室駆出率35%を認めた。').repeat(40);batchAnswers=batchScores(12);heldBatchResult=await batchRun(longer);assert.equal(routeCalls.length,1);assert.equal(heldBatchResult.text,longer);assert(heldBatchResult.batch.segments.length<=12);assert.equal(JSON.parse(routeCalls[0].body.state).segments.map(x=>x.text).join(''),longer);
+const nominal='両側胸水貯留あり、量足強水中流あり、利尿薬を開始した。';batchAnswers=batchScores(3,[2]);batchStripComma=true;heldBatchResult=await batchRun(nominal);batchStripComma=false;
+assert.deepEqual(JSON.parse(routeCalls[0].body.state).segments.map(x=>x.text),['両側胸水貯留あり、','量足強水中流あり、','利尿薬を開始した。']);assert.equal(heldBatchResult.text,'両側胸水貯留あり、両側胸水貯留あり、利尿薬を開始した。');
 heldBatchResult=await batchRun('あ'.repeat(1801));assert.equal(routeCalls.length,0);assert.match(heldBatchResult.error,/1800/);
 console.log('Held shared-state batch: one Jev call, exact pass-through, selective/adjacent Sol, stable prefix, model/score failure fallback, no paid retries, aggregate cost and bounded length passed.');
 }
@@ -205,7 +207,7 @@ console.log('Jev: separately scoped key, selected-only transfer, exact raw pass,
 console.log('Sol + Decisions: strict probability gate, exact raw preservation, ambiguity and error fallback, numeric bypass, referral/manual control and cost checks passed.');
 await worker.fetch(req('/proof',{text:'ABC',model:'arbitrary-model'}),env);assert.equal(upstream.b.model,'gpt-5.4-mini');
 assert.equal((await (await worker.fetch(req('/token',{terms:'LAD、PCI',delay:'medium'}),env)).json()).value,'fake-ephemeral');
-assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止めを含め.*「。」を付ける/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
+assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め/);assert.match(upstream.b.session.audio.input.transcription.prompt,/体言止め.*句点なし.*通常文.*句点あり/);assert.deepEqual(upstream.b.session.audio.input.transcription.keywords,['LAD','PCI']);assert.equal(upstream.b.session.audio.input.turn_detection,null);
 const sharedTranscriptionPrompt=upstream.b.session.audio.input.transcription.prompt;
 for(const term of ['循環器内科','カルテ・紹介状・返書','言い直し・重複・途切れた発話は補わずにそのまま書く','聞こえない語は推測・補完しない','発話にない語を挿入しない','英字で話された場合だけ英字'])assert(sharedTranscriptionPrompt.includes(term),term);
 for(const term of ['平素より大変お世話になっております','12誘導心電図','胸部絞扼感','完全房室ブロック','一時的体外式ペースメーカー','リードレスペースメーカー','不安定狭心症'])assert(!sharedTranscriptionPrompt.includes(term),term);
