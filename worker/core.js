@@ -566,7 +566,8 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 .live-bubble[data-review=true],.live-bubble[data-state=unknown],.live-bubble[data-state=failed],.live-bubble[data-state=unverified]{background:#fff3e6;border-color:#efcda4}
 .live-bubble[data-state=sending]{border-color:#72b5a1}
 .live-bubble .live-original{clear:both;border-top:1px solid #dfccb6;padding-top:6px;margin-top:8px;text-align:left;font-size:12px;line-height:1.5;color:#795b3e;font-weight:400}
-#liveInterim{max-width:95%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 13px;margin:8px 0 3px;border-radius:16px 16px 16px 5px;background:#e4ebe7;color:#45665b;font-size:16px;line-height:1.5}#liveDraft{display:flex;width:fit-content;align-items:center;gap:5px;height:34px;margin:9px 0 3px;padding:0 13px;border-radius:16px 16px 16px 5px;background:#e4ebe7;flex-shrink:0}
+/* One-way sending: in-progress text sits on the same right side as sent bubbles, left of the ⓘ column. */
+#liveInterim{width:fit-content;max-width:calc(97% - 37px);white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 13px;margin:8px 37px 3px auto;border-radius:17px 17px 5px 17px;background:#e4ebe7;color:#45665b;font-size:16px;line-height:1.5}#liveDraft{display:flex;width:fit-content;align-items:center;gap:5px;height:34px;margin:9px 37px 3px auto;padding:0 13px;border-radius:17px 17px 5px 17px;background:#e4ebe7;flex-shrink:0}
 #liveDraft i{width:6px;height:6px;background:#64847a;border-radius:50%;animation:typing-dot 1.15s infinite ease-in-out}
 #liveDraft i:nth-child(2){animation-delay:.14s}#liveDraft i:nth-child(3){animation-delay:.28s}
 @keyframes typing-dot{0%,60%,100%{opacity:.4;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
