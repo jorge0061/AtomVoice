@@ -538,7 +538,7 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #liveList{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 .live-row{display:flex;align-items:flex-end;gap:3px;max-width:97%;flex-shrink:0;min-width:0}
 .live-info{flex:0 0 34px;width:34px;height:36px;display:grid;place-items:center;border:0;background:transparent;color:#607a71;border-radius:50%;font-size:20px;padding:0;line-height:1;cursor:pointer}
-.live-break .live-bubble{opacity:.75;font-size:12px;padding:3px 10px;min-height:0}
+.live-break .live-bubble{opacity:.75;font-size:12px;line-height:1.4;padding:3px 10px;min-height:0;white-space:nowrap;overflow-wrap:normal}
 .live-info:active{background:#dceae2}.live-info:focus-visible{outline:2px solid #27815f}
 #liveInfo .info-section{margin-top:14px}#liveInfo .info-label{display:block;font-size:12px;font-weight:600;color:#627570;margin-bottom:5px}#liveInfo .info-value{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f3;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.65;margin:0}#liveInfo #liveInfoRoute{font-size:13px;line-height:1.7}#liveInfo .row{justify-content:space-between}#liveInfoMetrics summary{font-size:13px;font-weight:600;color:#53685e;cursor:pointer;padding:6px 0}#liveInfoMetrics .info-value{margin-top:5px}
 #liveInfo .info-parts{display:grid;gap:9px}#liveInfo .info-part{border:1px solid #dce5df;border-radius:12px;background:#fff;padding:11px 12px;min-width:0}
@@ -556,13 +556,16 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 
 .live-bubble{position:relative;display:block;text-align:left;font-weight:500;width:fit-content;min-width:0;max-width:calc(100% - 37px);padding:11px 14px;background:#fff;border:1px solid #dfe5e1;border-radius:17px 17px 5px 17px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.6;flex-shrink:0;animation:live-rise .22s ease-out;color:#192c34}
 .live-bubble:disabled{opacity:1;cursor:default}.live-bubble:not(:disabled){cursor:pointer}.live-bubble:not(:disabled):active{background:#cfe9dc}
-.live-bubble>span{display:block}
-.live-bubble small{display:block;text-align:right;font-size:11px;line-height:1.25;color:#788780;margin-top:5px}
+.live-bubble>span{display:inline}
+/* The status mark floats onto the last text line when it fits, so it adds no extra row. */
+.live-bubble>span+small{float:right;margin:0 0 0 10px;line-height:25.6px}
+.live-bubble>span+small:empty{display:none}
+.live-bubble small{display:block;text-align:right;font-size:11px;line-height:1.25;color:#788780}
 .live-bubble[data-state=sent]{background:#d8f0e4;border-color:#d8f0e4}
 .live-bubble[data-state=sent] small{color:#267357;font-size:13px;font-weight:600}
 .live-bubble[data-review=true],.live-bubble[data-state=unknown],.live-bubble[data-state=failed],.live-bubble[data-state=unverified]{background:#fff3e6;border-color:#efcda4}
 .live-bubble[data-state=sending]{border-color:#72b5a1}
-.live-bubble .live-original{border-top:1px solid #dfccb6;padding-top:6px;margin-top:8px;text-align:left;font-size:12px;line-height:1.5;color:#795b3e;font-weight:400}
+.live-bubble .live-original{clear:both;border-top:1px solid #dfccb6;padding-top:6px;margin-top:8px;text-align:left;font-size:12px;line-height:1.5;color:#795b3e;font-weight:400}
 #liveInterim{max-width:95%;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 13px;margin:8px 0 3px;border-radius:16px 16px 16px 5px;background:#e4ebe7;color:#45665b;font-size:16px;line-height:1.5}#liveDraft{display:flex;width:fit-content;align-items:center;gap:5px;height:34px;margin:9px 0 3px;padding:0 13px;border-radius:16px 16px 16px 5px;background:#e4ebe7;flex-shrink:0}
 #liveDraft i{width:6px;height:6px;background:#64847a;border-radius:50%;animation:typing-dot 1.15s infinite ease-in-out}
 #liveDraft i:nth-child(2){animation-delay:.14s}#liveDraft i:nth-child(3){animation-delay:.28s}
@@ -1715,7 +1718,8 @@ function renderLive(){
   if(!wrapper){wrapper=document.createElement('div');wrapper.className='live-row';wrapper.dataset.key=row.id;const node=document.createElement('button');node.type='button';node.className='live-bubble';const body=document.createElement('span'),state=document.createElement('small'),original=document.createElement('small');original.className='live-original';node.append(body,state,original);node.onclick=()=>void replayLive(row);const info=document.createElement('button');info.type='button';info.className='live-info';info.textContent='ⓘ';info.setAttribute('aria-label','認識・校閲の詳細');info.title='認識・校閲の詳細';info.onclick=()=>showLiveInfo(row);wrapper.append(node,info);list.appendChild(wrapper)}
   if(row.lineBreak){wrapper.classList.add('live-break');const n=wrapper.children[0];n.children[0].textContent=breakLabel(row,false);n.children[1].textContent='';n.title=breakLabel(row);n.children[2].hidden=true;n.disabled=true;n.setAttribute('aria-label',breakLabel(row));wrapper.children[1].hidden=true;existing.delete(row.id);continue}
   const node=wrapper.children[0];
-  const shownText=row.text;
+  // A carried line break is still sent; the bubble shows only the words.
+  const shownText=row.text.replace(/^\n+|\n+$/g,'');
   node.children[0].textContent=shownText;
   const note=row.note||'';
   const detail=(labels[row.state]||row.state)+(note?' · '+note:'');
