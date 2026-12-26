@@ -766,7 +766,7 @@ cq.gates.shift()({text:'心エコーで評価。'});await flushTick();
 assert.deepEqual(cq.sent,['心エコーで評価。']);assert.deepEqual(cq.calls,['新エコーで評価。','偽尿薬を開始。']);assert.equal(cq.contexts[1].context,'心エコーで評価。');assert(cq.q.busy);
 cq.gates.shift()({text:'利尿薬を開始。'});await flushTick();assert.deepEqual(cq.sent,['心エコーで評価。','利尿薬を開始。']);assert(!cq.q.busy);assert(cq.rows.every(r=>r.state==='sent'&&r.note==='AI校閲済'));
 
-cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','救急95%狭窄。');cq.final('b','胸痛なし。');await flushTick();cq.gates.shift()({text:'【要確認：救急95%】狭窄。',uncertain:true});await flushTick();assert.equal(cq.rows[0].text,'【要確認：救急95%】狭窄。');assert.equal(cq.rows[0].original,'救急95%狭窄。');assert(cq.rows[0].reviewRequired);assert.match(cq.rows[0].note,/要確認/);assert(!cq.q.auto);assert.equal(cq.sent.length,0);
+cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','救急95%狭窄。');cq.final('b','胸痛なし。');await flushTick();cq.gates.shift()({text:'【要確認：救急95%】狭窄。',uncertain:true});await flushTick();assert.equal(cq.rows[0].text,'救急95%狭窄。','a standalone marker keeps the original words');assert.equal(cq.rows[0].original,'救急95%狭窄。');assert(cq.rows[0].reviewRequired);assert.match(cq.rows[0].note,/要確認/);assert(!cq.q.auto);assert.equal(cq.sent.length,0);
 assert.equal(cq.contexts[1].context,'救急95%狭窄。');cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,0);assert(cq.rows.every(r=>r.state==='unsent'));
 cq=clinicalQueue();cq.ack('a',null);cq.ack('b','a');cq.final('a','心エコー。');cq.final('b','胸痛なし。');await flushTick();cq.q.finish({cancel:true});cq.gates.shift()({text:'変換済み。'});await flushTick();assert.deepEqual(cq.calls,['心エコー。']);assert.deepEqual(cq.rows.map(r=>r.text),['心エコー。','胸痛なし。']);assert.equal(cq.sent.length,0);assert(!cq.q.busy);
 // A numeric-looking recognition error is a proposed correction, not a true
@@ -775,13 +775,13 @@ cq=clinicalQueue();cq.ack('a',null,'recording-a');cq.ack('b','a','recording-a');
 cq.final('b','胸部交約感を認める。');cq.final('c','新しい録音。');cq.final('a','当院9級外来へ。検査予定。');await flushTick();
 assert.equal(cq.contexts[0].following,'胸部交約感を認める。');
 cq.gates.shift()({text:'当院救急外来【要確認：9級外来】へ。検査予定。',warning:{before:'9',after:''},uncertain:true});await flushTick();
-assert.equal(cq.rows.length,1);assert.equal(cq.rows[0].text,'当院救急外来【要確認：9級外来】へ。検査予定。');assert.equal(cq.rows[0].original,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].context,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].following,'');assert.equal(cq.sent.length,0);
+assert.equal(cq.rows.length,1);assert.equal(cq.rows[0].text,'当院救急外来へ。検査予定。','a marker after a proposal is dropped');{const st=client.slice(client.indexOf('async function sendTransfer('),client.indexOf('async function sendTransfer(')+400);assert.match(st,/【要確認\[：:\]\(\[\^】\]\*\)】/,'PC gate strips review markers');}assert.equal(cq.rows[0].original,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].context,'当院9級外来へ。検査予定。');assert.equal(cq.contexts[1].following,'');assert.equal(cq.sent.length,0);
 cq.gates.shift()({text:'胸部絞扼感を認める。'});await flushTick();assert.equal(cq.contexts[2].context,'');cq.gates.shift()({text:'新しい録音。'});await flushTick();assert.equal(cq.sent.length,0);
 cq=clinicalQueue();cq.ack('a',null);cq.final('a','冠前房室ブロックを認めた。');await flushTick();cq.gates.shift()({text:'完全房室ブロックを認めた。'});await flushTick();assert.equal(cq.rows[0].text,'完全房室ブロックを認めた。');assert(!cq.rows[0].reviewRequired);assert.equal(cq.sent.length,1);
 // Explicit auto mode uses the successful proofreading result through
 // uncertainty and numeric warnings; recognition/processing errors still halt.
 cq=clinicalQueue(true);cq.ack('a',null);cq.ack('b','a');cq.final('a','急性心症を疑う。');cq.final('b','胸痛なし。');await flushTick();
-cq.gates.shift()({text:'急性心症【要確認：急性心症】を疑う。',uncertain:true});await flushTick();assert(cq.q.auto);assert(cq.rows[0].reviewRequired);assert.deepEqual(cq.sent,['急性心症【要確認：急性心症】を疑う。']);
+cq.gates.shift()({text:'急性心症【要確認：急性心症】を疑う。',uncertain:true});await flushTick();assert(cq.q.auto);assert(cq.rows[0].reviewRequired);assert.deepEqual(cq.sent,['急性心症を疑う。']);
 cq.gates.shift()({text:'胸痛なし。'});await flushTick();assert.equal(cq.sent.length,2);assert(cq.rows.every(r=>r.state==='sent'));
 cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','冠前房室ブロックを認めた。');await flushTick();cq.gates.shift()({text:'完全房室ブロックを認めた。'});await flushTick();assert.deepEqual(cq.sent,['完全房室ブロックを認めた。']);assert(!cq.rows[0].reviewRequired);assert(cq.q.auto);
 cq=clinicalQueue(true);cq.ack('a',null);cq.final('a','心エコー。');await flushTick();cq.gates.shift()(null);await flushTick();assert(!cq.q.auto);assert.equal(cq.sent.length,0);

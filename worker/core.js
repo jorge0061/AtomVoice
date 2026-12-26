@@ -1463,7 +1463,8 @@ function makeRealtimeQueue({rows,send,canSend,change,halt,warn=()=>{},sendFlagge
       const p=await review(raw,request.signal,context(),following(v),v.whole===true,v.metrics);
       if(cancelReview||closed||!canReview())return {issue:'校閲未実施'};
       if(!p?.text?.trim())return {issue:'校閲失敗'};
-      const candidate=p.text.trim(),uncertain=!!p.uncertain||/【要確認|要確認[：:]/.test(candidate);
+      // The uncertainty marker drives the on-screen ⚠ only. A marker after a proposed word is dropped; a marker standing alone keeps the original words.
+      const marked=p.text.trim(),uncertain=!!p.uncertain||/【要確認|要確認[：:]/.test(marked),candidate=marked.replace(/【要確認[：:]([^】]*)】/g,(m,x,o,all)=>o===0||/[\s、。，．,.:：；;（(「『]/.test(all[o-1])?x:'').trim();
       const issue=p.warning?'数値・単位の相違・要確認':uncertain?'医学用語・内容の要確認':'';
       return {text:candidate,issue,warning:p.warning||null,fastPass:p.fastPass===true,routeNote:p.routeNote,diagnostics:p.diagnostics};
      }catch{return {issue:'校閲失敗'}}
@@ -2923,6 +2924,8 @@ $('autoSend').onclick=()=>{
  update()
 };
 async function sendTransfer(text,automatic,{clear=false}={}){
+ // Review markers are never typed into the chart (same rule as the voice queue).
+ text=String(text??'').replace(/【要確認[：:]([^】]*)】/g,(m,x,o,all)=>o===0||/[\s、。，．,.:：；;（(「『]/.test(all[o-1])?x:'');
  const lineOnly=automatic&&deviceBuild>=1008&&/^\n{1,20}$/.test(String(text).replace(/\r\n?/g,'\n'));
  if(otaBusy||!encodingReady||!rx||writing||speedBusy||(!text.trim()&&!lineOnly)||(automatic&&(!shortRx||!shortAck)))return false;
  if(settings.encoding!=='M')text=deviceText(text,settings.encoding);
