@@ -1651,7 +1651,8 @@ function renderLive(){
  }
  for(const node of existing.values())node.remove();
  const waiting=recording||starting||finishing||holdJobs.size>0||!!liveSession?.waiting||!!liveSession?.reviewing;
- const interim=held?.rtc?.active?liveSession?.draft()||'':'';
+ // Show in-progress recognition text for locked and continuous realtime; HID and review still wait for completion.
+ const interim=(held?.rtc?.active||(liveMode&&!usesHold()))?liveSession?.draft()||'':'';
  $('liveInterim').textContent=interim;$('liveInterim').hidden=!interim;
  $('liveDraft').hidden=!waiting||!!interim;
  $('liveDraft').setAttribute('aria-label',liveSession?.reviewing?'AI校閲中':holdJobs.size||liveSession?.waiting?'文字起こし中':recording?'録音中':'処理中');
