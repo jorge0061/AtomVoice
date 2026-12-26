@@ -865,7 +865,7 @@ defaultAuto.app.arm();defaultAuto.nodes.get('liveAuto').onclick();assert(!defaul
 defaultAuto.app.setWorkflow(false);defaultAuto.app.setWorkflow(true);assert(!defaultAuto.app.state().liveArmed);
 defaultAuto.app.releaseWarmMic();
 const punct = new Function(client.slice(client.indexOf('function normalizeNoteEndings'),client.indexOf('function splitLiveSentences'))+';return normalizeNoteEndings')();
-assert.equal(punct('既往歴、コロン。'),'既往歴：');assert.equal(punct('フロセミド40 mgかける2。'),'フロセミド40 mg×2。');assert.equal(punct('フロセミド2アンかける2。'),'フロセミド2アン×2。');
+assert.equal(punct('既往歴、コロン。'),'既往歴：');assert.equal(punct('フロセミド40 mgかける2。'),'フロセミド40 mg×2。');assert.equal(punct('フロセミド2アンかける2。'),'フロセミド2A×2。');assert.equal(punct('フロセミド2アンプル×2'),'フロセミド2A×2');assert.equal(punct('アンプルで投与'),'アンプルで投与');assert.equal(punct('2アンカロン'),'2アンカロン');
 assert.equal(punct('コロンビア出身'),'コロンビア出身');assert.equal(punct('声をかける2人'),'声をかける2人');assert.equal(punct('救急病棟入室。'),'救急病棟入室');assert.equal(punct('ニトロ血圧スケール指示。'),'ニトロ血圧スケール指示');
 assert.equal(punct('心不全の急性増悪。\n下腿浮腫なし。\n退院後外来フォロー予定。'), '心不全の急性増悪\n下腿浮腫なし\n退院後外来フォロー予定');
 assert.equal(punct('胸痛なし。呼吸困難なし。'), '胸痛なし。呼吸困難なし');

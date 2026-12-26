@@ -61,8 +61,8 @@ const SPAN_ENDINGS='(?:あり|なし|疑い|予定|方針|継続|再開|中止|�
 // A conservative fallback for unambiguous medical shorthand at a line/utterance end.
 // Do not strip punctuation from ordinary sentences or internal boundaries.
 function normalizeNoteEndings(text){
- // Spoken symbols: "既往歴、コロン" -> "既往歴：", "40 mgかける2" -> "40 mg×2".
- text=String(text||'').replace(/([^\s、。，,])[、，,]?\s*コロン(?:[。、，,]|\s|$)\s*/g,'$1：').replace(/：。/g,'：')
+ // Spoken symbols: "既往歴、コロン" -> "既往歴：", "40 mgかける2" -> "40 mg×2", "2アンプル" -> "2A".
+ text=String(text||'').replace(/([0-9０-９])\s*(?:アンプル|アン)(?![ァ-ヶー])/g,'$1A').replace(/([^\s、。，,])[、，,]?\s*コロン(?:[。、，,]|\s|$)\s*/g,'$1：').replace(/：。/g,'：')
   .replace(/([0-9０-９](?:\s*(?:mg|mL|g|μg|mEq|単位|アンプル|アン|A|錠|T|V|本|cc|袋|回|日|日分))?)\s*かける\s*(?=[0-9０-９])/g,'$1×');
  return String(text||'').replace(new RegExp('('+NOMINAL_ENDINGS+')。(?=[ \\t]*(?:\\r?\\n|$))','g'),'$1');
 }
