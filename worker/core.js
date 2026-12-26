@@ -581,7 +581,8 @@ main.keyboard-edit{gap:5px;padding:5px 9px;overflow:auto}
 #liveControls .tool-icon{padding:5px;min-width:33px;min-height:33px;flex-shrink:0;color:#64786f;border-radius:50%}
 #liveControls .tool-icon svg{width:17px;height:17px}
 #liveClear{margin-left:auto}
-#liveMove{font-size:12px;padding:5px 7px;min-height:33px}
+/* Shown under the unsent bubbles it acts on, so the control row stays on one line. */
+#liveMove{font-size:13px;padding:4px 6px;min-height:30px}#liveMove:not([hidden]){display:block;margin:6px 37px 2px auto}
 .workflow-live #cloudRec{order:10;margin-top:auto;padding:0;border-radius:0;background:transparent;box-shadow:none;color:inherit;flex-shrink:0}
 .workflow-live #cloudRec canvas{height:24px;margin:2px 0}
 .workflow-live #cloudRec .big{min-height:52px;padding:7px;background:#174c45;color:#fff}
@@ -711,13 +712,12 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <section id="cloudRec" class="rec" hidden><div class="row" id="recordMeta"><span id="status" class="status">録音待機中</span><time id="time">00:00</time></div><canvas aria-hidden="true"></canvas>
 <button id="start" class="big"><svg id="recordMic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0014 0v-2m-7 9v3m-3 0h6"/></svg><svg id="holdStopIcon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span id="label">録音を開始</span><time id="holdTime" hidden>00:00</time><span id="holdGesture" hidden aria-hidden="true"><svg class="gesture-up" viewBox="0 0 16 10"><path d="m3 7 5-5 5 5"/></svg><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span></button></section>
 <section class="card" id="livePanel" hidden>
-<div id="liveThread"><div id="liveList" aria-label="送信履歴"></div><div id="liveInterim" aria-label="文字起こし中の文章" hidden></div><div id="liveDraft" role="status" hidden aria-label="処理中"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></div></div>
+<div id="liveThread"><div id="liveList" aria-label="送信履歴"></div><div id="liveInterim" aria-label="文字起こし中の文章" hidden></div><div id="liveDraft" role="status" hidden aria-label="処理中"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></div><button id="liveMove" class="action" type="button" hidden>未送信をテキストへ →</button></div>
 <div id="liveControls" aria-label="入力オプション">
 <button id="liveProof" class="switch" aria-pressed="false"><span>AI校閲</span><span class="toggle-mark" aria-hidden="true"></span></button>
 <button id="liveAuto" class="switch" aria-pressed="true"><span>自動送信</span><span class="toggle-mark" aria-hidden="true"></span></button>
 <button id="liveCommit" class="switch" disabled>文を確定</button> <button id="liveBreak" class="switch" type="button" aria-label="改行を送る（前の文のあと）">↵ 改行</button>
 <button id="micRelease" hidden class="tool-icon" type="button" aria-label="待機マイクを停止" title="待機マイクを停止"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M9 9v3a3 3 0 0 0 5 2m1-4V5a3 3 0 0 0-6 0v1m-4 5v1a7 7 0 0 0 11 6m3-6v-1m-7 8v3m-3 0h6"/></svg></button>
-<button id="liveMove" class="action" hidden>未送信をテキストへ</button>
 <button id="liveClear" class="tool-icon" type="button" aria-label="履歴消去" title="履歴消去" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg></button>
 </div>
 </section><section class="card" id="editor"><div class="tools"><small id="count">0字</small><button id="copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v13h1"/></svg>コピー</button><button id="clear" aria-label="全文消去"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg></button></div><div class="editor-scroll">
