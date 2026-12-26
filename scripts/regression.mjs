@@ -199,6 +199,8 @@ batchAnswers=batchScores(5,[2]);batchSolError=true;heldBatchResult=await batchRu
 const longer=('心エコーで左室駆出率35%を認めた。').repeat(40);batchAnswers=batchScores(12);heldBatchResult=await batchRun(longer);assert.equal(routeCalls.length,1);assert.equal(heldBatchResult.text,longer);assert(heldBatchResult.batch.segments.length<=12);assert.equal(JSON.parse(routeCalls[0].body.state).segments.map(x=>x.text).join(''),longer);
 const nominal='両側胸水貯留あり、量足強水中流あり、利尿薬を開始した。';batchAnswers=batchScores(3,[2]);batchStripComma=true;heldBatchResult=await batchRun(nominal);batchStripComma=false;
 assert.deepEqual(JSON.parse(routeCalls[0].body.state).segments.map(x=>x.text),['両側胸水貯留あり、','量足強水中流あり、','利尿薬を開始した。']);assert.equal(heldBatchResult.text,'両側胸水貯留あり、両側胸水貯留あり、利尿薬を開始した。');
+batchAnswers=batchScores(3);heldBatchResult=await batchRun('既往歴：心房細動、高血圧、脂質異常症、2型糖尿病。胸痛あり、利尿薬を開始した。');
+assert.deepEqual(JSON.parse(routeCalls[0].body.state).segments.map(x=>x.text),['既往歴：心房細動、高血圧、脂質異常症、2型糖尿病。','胸痛あり、','利尿薬を開始した。']);
 heldBatchResult=await batchRun('あ'.repeat(1801));assert.equal(routeCalls.length,0);assert.match(heldBatchResult.error,/1800/);
 console.log('Held shared-state batch: one Jev call, exact pass-through, selective/adjacent Sol, stable prefix, model/score failure fallback, no paid retries, aggregate cost and bounded length passed.');
 }

@@ -53,9 +53,11 @@ const transcriptionPrompt=[
 function transcriptionKeywords(value){
  return [...new Set(String(value||'').slice(0,500).split(/[,、\r\n]/).map(x=>x.trim()).filter(x=>x&&!/[<>\r\n]/.test(x)))].slice(0,40)
 }
-// Unambiguous medical shorthand endings. Used to strip a line/utterance-end period
-// and, without changing any text, to split held recordings into judge spans.
+// Unambiguous medical shorthand endings. Used to strip a line/utterance-end period.
 const NOMINAL_ENDINGS='(?:あり|なし|疑い|予定|方針|継続|再開|中止|施行|実施|開始|終了|入院|退院|経過観察|外来フォロー|増悪|貯留|浮腫|狭窄|閉塞|改善|低下|上昇|不変|心不全|心房細動|心室細動|心房頻拍|心室頻拍|期外収縮|房室ブロック|脚ブロック|心筋梗塞|狭心症|急性冠症候群|弁閉鎖不全症|弁狭窄症|留置|抜去|洞調律|復帰)';
+// Judge-span cuts only after endings that close a finding or plan (not disease or
+// finding nouns), so lists such as 既往歴：心房細動、高血圧、脂質異常症 stay one span.
+const SPAN_ENDINGS='(?:あり|なし|疑い|予定|方針|継続|再開|中止|施行|実施|開始|終了|経過観察|外来フォロー|増悪|改善|低下|上昇|不変|留置|抜去|復帰)';
 // A conservative fallback for unambiguous medical shorthand at a line/utterance end.
 // Do not strip punctuation from ordinary sentences or internal boundaries.
 function normalizeNoteEndings(text){
@@ -211,9 +213,10 @@ async function judgeJev(req,env,target,reference,following,deadlineMs=3500){
 // Each source span is retained verbatim. Bound the number of parallel questions
 // and Sol calls for pathological punctuation; combine adjacent spans if needed.
 function heldSegments(text){
- // Nominal findings carry no period, so also cut after a clear nominal ending
- // followed by a comma or space. Spans stay verbatim; only judge granularity changes.
- const nominalCut=new RegExp('(?<='+NOMINAL_ENDINGS+'[、，, 　\\t]+)');
+ // Nominal findings carry no period, so also cut after an ending that closes a
+ // finding or plan (あり、なし、予定 etc.) followed by a comma or space. Disease and
+ // noun lists are never cut. Spans stay verbatim; only judge granularity changes.
+ const nominalCut=new RegExp('(?<='+SPAN_ENDINGS+'[、，, 　\\t]+)');
  const chunks=(text.match(/[^。！？!?\n]+[。！？!?\n]*|[。！？!?\n]+/g)||[text]).flatMap(c=>c.split(nominalCut)).filter(Boolean);
  const spans=[];let prefix='';
  for(const chunk of chunks){if(!chunk.trim()){if(spans.length)spans[spans.length-1]+=chunk;else prefix+=chunk;continue}spans.push(prefix+chunk);prefix=''}
