@@ -1377,3 +1377,13 @@ for(const [e,c,s,u,b,wanted] of [[false,false,false,false,false,'未設定'],[tr
  assert(!cNodes.get('apiState').textContent.includes('fixture'));
 }
 console.log('Compact AI connection summary distinguishes configured, ready, renewal, and initial setup without exposing any secret.');
+{const src=client.slice(client.indexOf('function liveIssueShort('),client.indexOf('function renderLive(){'));const {liveStatusMark}=new Function(src+';return {liveStatusMark}')();
+assert.equal(liveStatusMark({state:'sent',note:'Jev → 6.2 Sol 校閲済'}),'✓','routing details stay in the info dialog');
+assert.equal(liveStatusMark({state:'queued'}),'…');assert.equal(liveStatusMark({state:'unsent'}),'未送信');
+assert.equal(liveStatusMark({state:'unsent',reviewRequired:true,reviewInfo:{issue:'数値・単位の相違・要確認'}}),'⚠ 数値を確認');
+assert.equal(liveStatusMark({state:'sent',reviewRequired:true,note:'医学用語・内容の要確認 · 校閲案'}),'✓ ⚠ 用語を確認');
+assert.equal(liveStatusMark({state:'unknown'}),'⚠ PCで確認');
+const bl=new Function(client.slice(client.indexOf('function breakLabel('),client.indexOf('function liveLineBreak('))+';return breakLabel')();
+assert.equal(bl({sendable:true,state:'sent'},false),'↵ 改行 ✓');assert.equal(bl({sendable:true,state:'queued'},false),'↵ 改行 …');
+assert.match(bl({sendable:true,state:'sent'}),/入力処理済み/);
+console.log('Timeline: quiet status marks (✓/…/⚠) with routing details in the info dialog passed.');}

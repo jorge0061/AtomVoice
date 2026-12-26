@@ -728,7 +728,7 @@ main.workflow-summary:not(.keyboard-edit):not(.compact-height){gap:8px}
 <a id="blue" hidden>Bluefyで開く ↗</a>
 </main>
 <dialog id="liveInfo" aria-labelledby="liveInfoTitle"><div class="row"><h2 id="liveInfoTitle">認識・校閲の詳細</h2><button id="closeLiveInfo" class="icon" type="button" aria-label="閉じる">✕</button></div>
-<section class="info-section" id="liveInfoPartsSection" hidden><div class="info-parts" id="liveInfoParts"></div></section>
+<p class="part-note" id="liveInfoSummary" hidden></p><section class="info-section" id="liveInfoPartsSection" hidden><div class="info-parts" id="liveInfoParts"></div></section>
 <details class="info-section" id="liveInfoMetrics" hidden><summary>処理時間・トークン・費用</summary><p class="info-value" id="liveInfoRoute"></p></details>
 <p class="mini">判定スコアは医学的な正しさや音声認識の確信度を保証するものではありません。</p></dialog>
 <dialog id="history" aria-labelledby="historyTitle"><div class="row"><h2 id="historyTitle">送信履歴</h2><button id="clearHistory" class="action">全削除</button><button id="closeHistory" class="icon" aria-label="閉じる">✕</button></div><p class="mini">タップで再送</p><div id="historyList" class="history-list"></div></dialog>
@@ -1548,7 +1548,8 @@ function prefixLineBreak(row){
  const i=liveRows.indexOf(leadBreak);if(i>=0){liveRows.splice(i,1);liveRows.push(leadBreak)}
  leadBreak=null;return row
 }
-function breakLabel(row){
+function breakLabel(row,full=true){
+ if(!full){const t=row.sendable?row:row.attachedTo,mark=!t?'':t.state==='sent'?' ✓':t.state==='queued'||t.state==='sending'?' …':t.state==='moved'?' →':t.state==='unknown'?' ⚠':'';return '↵ 改行'+((row.count||1)>1?' ×'+row.count:'')+mark}
  const t=row.sendable?row:row.attachedTo,n=(row.count||1)>1?' ×'+row.count:'';
  if(t)return '↵ 改行'+n+' · '+(t.state==='sent'?'入力処理済み':t.state==='queued'?'送信待ち':t.state==='sending'?'入力中':t.state==='unsent'?'未送信の文に含む':t.state==='moved'?'テキストへ移動済み':'結果不明');
  return '↵ 改行'+n+' · '+(row.waitingNext?'次の文の前に入力':'前の文の確定待ち')
@@ -1667,6 +1668,7 @@ function showLiveInfo(row){
  if(!liveRows.includes(row)||$('liveInfo').open)return;
  const info=row.reviewInfo||{raw:row.original||row.text,corrected:null,diagnostics:[]};
  renderLiveInfoParts(info,row);
+ {const labels={queued:'送信待ち',sending:'入力中',sent:'入力処理済み',unsent:'未送信',unknown:'結果不明 · PCを確認',failed:'未確定 · 要確認',unverified:'順序未確認',moved:'テキストへ移動済み'};const sum=[labels[row.state]||row.state,row.note].filter(Boolean).join(' · ');$('liveInfoSummary').textContent=sum;$('liveInfoSummary').hidden=!sum}
  const lines=(info.diagnostics||[]).map((d,i,a)=>{
   const name=d.judge==='jev'?'Jev':d.judge==='luna'?'Luna':'';
   const result=a.length>1?['処理 '+(i+1)]:[];
@@ -1692,6 +1694,17 @@ function showLiveInfo(row){
  $('liveInfoRoute').textContent=[recordingCostLines(row.recordingMetrics).join('\n'),...lines].filter(Boolean).join('\n\n');$('liveInfoMetrics').open=false;$('liveInfoMetrics').hidden=!$('liveInfoRoute').textContent;
  $('liveInfo').showModal()
 }
+function liveIssueShort(row){
+ const i=row.reviewInfo?.issue||row.note||'';
+ return /数値|単位/.test(i)?'数値を確認':/用語|内容/.test(i)?'用語を確認':/校閲失敗|原文保持/.test(i)?'未校閲':'要確認'
+}
+function liveStatusMark(row){
+ const s=row.state,warn=row.reviewRequired?'⚠ '+liveIssueShort(row):'';
+ if(s==='sending'||s==='queued')return warn?warn+' …':'…';
+ if(s==='sent')return warn?'✓ '+warn:'✓';
+ if(s==='unsent')return warn||'未送信';
+ return {unknown:'⚠ PCで確認',failed:'⚠ 要確認',unverified:'⚠ 順序を確認',moved:'→ テキストへ'}[s]||'⚠ 要確認'
+}
 function renderLive(){
  const list=$('liveList'),thread=$('liveThread'),nearBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<72,prev=list.childElementCount;
  // Stable keys preserve the existing bubbles; only state labels change.
@@ -1700,13 +1713,14 @@ function renderLive(){
  for(const row of shown){
   let wrapper=existing.get(row.id);
   if(!wrapper){wrapper=document.createElement('div');wrapper.className='live-row';wrapper.dataset.key=row.id;const node=document.createElement('button');node.type='button';node.className='live-bubble';const body=document.createElement('span'),state=document.createElement('small'),original=document.createElement('small');original.className='live-original';node.append(body,state,original);node.onclick=()=>void replayLive(row);const info=document.createElement('button');info.type='button';info.className='live-info';info.textContent='ⓘ';info.setAttribute('aria-label','認識・校閲の詳細');info.title='認識・校閲の詳細';info.onclick=()=>showLiveInfo(row);wrapper.append(node,info);list.appendChild(wrapper)}
-  if(row.lineBreak){wrapper.classList.add('live-break');const n=wrapper.children[0];n.children[0].textContent=breakLabel(row);n.children[1].textContent='';n.children[2].hidden=true;n.disabled=true;n.setAttribute('aria-label',breakLabel(row));wrapper.children[1].hidden=true;existing.delete(row.id);continue}
+  if(row.lineBreak){wrapper.classList.add('live-break');const n=wrapper.children[0];n.children[0].textContent=breakLabel(row,false);n.children[1].textContent='';n.title=breakLabel(row);n.children[2].hidden=true;n.disabled=true;n.setAttribute('aria-label',breakLabel(row));wrapper.children[1].hidden=true;existing.delete(row.id);continue}
   const node=wrapper.children[0];
   const shownText=row.text;
   node.children[0].textContent=shownText;
   const note=row.note||'';
   const detail=(labels[row.state]||row.state)+(note?' · '+note:'');
-  node.children[1].textContent=row.state==='sent'?((row.reviewRequired||/^(Luna|Jev|6\.2 Sol)/.test(note))?'✓ · '+note:'✓'):row.state==='sending'||row.state==='queued'?'…':detail;
+  // Keep the bubble quiet: only what the user must act on is shown. Routing details live in ⓘ.
+  node.children[1].textContent=liveStatusMark(row);
   const original=row.reviewRequired&&row.original&&row.original!==row.text?'認識原文：'+row.original:'';
   node.children[2].textContent=original;node.children[2].hidden=!original;
   node.setAttribute('aria-label',shownText+'。'+detail+(original?'。'+original:''));node.title=detail;
